@@ -6,13 +6,18 @@ import {
   performedSets, exerciseCatalog, exerciseHistory, convertProgramUnits, makeExerciseId, clean, DAY,
   swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, noIncrement, locationOf,
   slotName, SLOTS, DAYS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
-  uid, addSavedProgram, programFromSaved, notesFor,
+  uid, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
 } from './logic.js';
-import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, toCSV } from './backup.js';
+import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
+import {
+  planFor, planWeek, shiftStart, armorVariant, flareState, prescribe, progressionHold, suggestFlare,
+  weekProgress, dateKey,
+} from './plan.js';
+import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
 import { PROGRAM_UPDATES } from './updates.js';
 
-const state = { program: null, settings: null, sessions: [] };
+const state = { program: null, settings: null, sessions: [], daily: {} };
 const app = document.getElementById('app');
 
 // ---------------------------------------------------------------- helpers
@@ -66,6 +71,41 @@ const currentLocation = () => (state.program?.home && state.settings.location ==
 // Program definition of an exercise id, from any gym/home day.
 const programDef = (id) => allProgramExercises(state.program).find((x) => x.id === id);
 const dayNotes = (day) => notesFor(state.program, day, DAY_NOTES);
+// The program's name for a day ('Strength A'), if it has one.
+const dayName = (day) => state.program?.dayNames?.[day] || null;
+const variantName = (v) => (v === 'armor1' ? 'Armor 1' : v === 'armor2' ? 'Armor 2' : null);
+
+// ---------------------------------------------------------------- training plan
+
+/** The active plan right now: { plan, start, week, flare } or null. */
+function planNow(now = Date.now()) {
+  const plan = planFor(state.program);
+  const start = plan ? state.settings.planStart?.[plan.id] : null;
+  if (!plan || start == null) return null;
+  return { plan, start, week: planWeek(plan, start, now), flare: flareState(state.settings.flare, now) };
+}
+/** The plan's shoulder/week progression rule, for suggestWeight's opts.hold. */
+const holdFn = (pn, opts = {}) => (pn
+  ? (ex) => progressionHold(ex, { sessions: state.sessions, daily: state.daily, week: pn.week, flare: pn.flare, units: units(), ...opts })
+  : undefined);
+/** What a session of `day` gets right now: { list, plan, deload } after the plan's week rules. */
+function sessionPlan(day, loc, pn = planNow()) {
+  const base = programList(state.program, day, loc);
+  if (!pn) return { list: base, plan: null, deload: false };
+  const variant = day === 'armor' ? armorVariant(state.sessions) : undefined;
+  const list = prescribe(base, { day, n: pn.week.n, info: pn.week.info, variant, flare: pn.flare?.phase });
+  return {
+    list,
+    deload: pn.week.info.sets === 'deload',
+    plan: { id: pn.plan.id, week: pn.week.n, ...(variant ? { variant } : {}), ...(pn.flare ? { flare: pn.flare.phase } : {}) },
+  };
+}
+/** The RIR to show: the plan week's override (weeks 1 and 6), else the exercise's own. */
+function rirFor(ex, session) {
+  const plan = planFor(state.program);
+  const wk = plan && session?.plan?.week ? plan.weeks[session.plan.week - 1] : null;
+  return wk?.rir || ex.rir || null;
+}
 // A note is a paragraph, or { title, items } shown as a bulleted list.
 const dayNoteEl = (notes) => h('div', { class: 'day-note' }, notes.map((t) => typeof t === 'string' ? h('p', null, t)
   : [h('p', { class: 'day-note-title' }, t.title), h('ul', null, t.items.map((x) => h('li', null, x)))]));
@@ -75,6 +115,13 @@ const dayNoteEl = (notes) => h('div', { class: 'day-note' }, notes.map((t) => ty
 async function saveSettings(patch) {
   Object.assign(state.settings, patch);
   await db.setKV('settings', state.settings);
+}
+async function saveDaily(key, patch) {
+  const next = { ...(state.daily[key] || {}), ...patch };
+  for (const [k, v] of Object.entries(next)) if (v == null || v === '' || v === false) delete next[k];
+  if (Object.keys(next).length) state.daily = { ...state.daily, [key]: next };
+  else { const { [key]: _gone, ...rest } = state.daily; state.daily = rest; }
+  await db.setKV('daily', state.daily);
 }
 async function saveProgram(program) {
   state.program = { ...program, updatedAt: Date.now() };
@@ -366,6 +413,7 @@ function route() {
       break;
     }
     case 'settings': view = viewSettings(); currentRoute = 'settings'; break;
+    case 'checkin': view = viewCheckin(); currentRoute = 'checkin'; break;
     default: view = viewHome(); currentRoute = '';
   }
   app.replaceChildren(view);
@@ -436,11 +484,29 @@ function viewHome() {
         h('a', { class: 'btn small', href: '#/settings', style: 'display:inline-flex;align-items:center;text-decoration:none' }, 'Options'))));
   }
 
+  const pn = planNow(now);
+  if (pn?.flare) {
+    const f = pn.flare;
+    root.append(h('div', { class: 'banner' },
+      h('p', null, h('b', null, f.phase === 'cut' ? `Flare protocol, day ${f.day} of 5. ` : `Flare rebuild, day ${f.day} of 14. `),
+        f.phase === 'cut'
+          ? 'Shoulder and upper-body sets are halved automatically. Keep the wall isometrics, and train legs and cardio as normal. Don’t stop completely.'
+          : 'Full sets again, but shoulder weights hold until day 15. Build back to where you were.'),
+      h('button', { class: 'btn small', onclick: async () => { if (confirm('End the flare protocol now?')) { await saveSettings({ flare: null }); route(); } } }, 'End flare protocol')));
+  } else if (pn && suggestFlare(state.daily, now) && ls.get('flareDismissed') !== dateKey(now)) {
+    root.append(h('div', { class: 'banner' },
+      h('p', null, h('b', null, 'Shoulder worse this morning. '),
+        'Start the flare protocol? 5 days of half shoulder volume (the app does it), keep isometrics, legs and cardio, then build back over 9 days.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', onclick: async () => { await saveSettings({ flare: { startedAt: Date.now() } }); route(); } }, 'Start flare protocol'),
+        h('button', { class: 'btn small', onclick: () => { ls.set('flareDismissed', dateKey(Date.now())); route(); } }, 'Not now'))));
+  }
+
   if (dl.active) {
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, 'Deload week. '), `One set less per exercise, same weights. Ends ${fmtDate(dl.activeUntil)}.`),
       h('button', { class: 'btn small', onclick: async () => { await saveSettings({ lastDeloadAt: Date.now(), deloadStartedAt: null }); route(); } }, 'Deload done')));
-  } else if (dl.due) {
+  } else if (dl.due && !pn) {
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, `${dl.weeks} weeks since your last deload. `), 'Time for an easy week: one set less per exercise.'),
       h('div', { class: 'row' },
@@ -461,16 +527,21 @@ function viewHome() {
         [['gym', 'Gym'], ['home', 'Home']].map(([l, label]) =>
           h('button', { 'aria-pressed': String(loc === l), onclick: async () => { await saveSettings({ location: l }); route(); } }, label))));
     }
-    const list = programList(state.program, next, loc);
+    const sp = sessionPlan(next, loc, pn);
+    const list = sp.list;
     const pairs = new Set(list.map((x) => x.group).filter(Boolean)).size;
+    const what = [variantName(sp.plan?.variant) || dayName(next), loc === 'home' ? 'Home' : 'Gym',
+      dl.active || sp.deload ? 'Deload' : null, `${list.length} exercises${pairs ? ` · ${pairs} pairs` : ''}`].filter(Boolean);
     root.append(
       h('button', { class: 'start', onclick: () => startSession(next) },
         `Start ${dayTitle(next)}`,
-        h('small', null, `${loc === 'home' ? 'Home' : 'Gym'} · ${dl.active ? 'Deload week' : `${list.length} exercises${pairs ? ` · ${pairs} pairs` : ''}`}`)),
+        h('small', null, what.join(' · '))),
       h('div', { class: 'row', style: 'justify-content:center;gap:0 4px' },
         h('span', { class: 'muted small' }, 'Or start'),
         DAYS.filter((d) => d !== next).map((d) => h('button', { class: 'linkish', onclick: () => startSession(d) }, dayLabel(d)))));
   }
+
+  if (pn) root.append(todayCard(now), weekCard(pn, now));
 
   const lifts = sessionsThisWeek(state.sessions, now, [...LIFT_DAYS, 'A', 'B']);
   const armor = sessionsThisWeek(state.sessions, now, ['armor']);
@@ -487,10 +558,78 @@ function viewHome() {
   return root;
 }
 
+// Today: the daily log the plan and the check-in read. Saves as you go.
+function todayCard(now) {
+  const key = dateKey(now);
+  const d = state.daily[key] || {};
+  const set = (patch) => saveDaily(key, patch);
+  const check = (field, label) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: !!d[field], onchange: (ev) => { set({ [field]: ev.target.checked }); if (field === 'pinch' || field === 'night') route(); } }), label);
+  const score = (field, label) => h('label', null, label,
+    h('select', { class: 'field', onchange: (ev) => { set({ [field]: ev.target.value === '' ? null : Number(ev.target.value) }); route(); } },
+      h('option', { value: '' }, '—'),
+      Array.from({ length: 11 }, (_, i) => h('option', { value: String(i), selected: d[field] === i }, String(i)))));
+  const numIn = (field, label) => h('label', null, label, h('input', {
+    class: 'field', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: d[field] ?? '',
+    oninput: (ev) => set({ [field]: parseNum(ev.target.value) }),
+  }));
+  const cardio = h('details', { class: 'more', open: d.bike || d.ruck || d.note ? true : null },
+    h('summary', null, 'Cardio & note'),
+    h('div', { class: 'form', style: 'margin-top:8px' },
+      h('div', { class: 'grid2' }, numIn('bike', 'Bike (min)'), numIn('ruck', 'Walk / ruck (min)')),
+      h('div', { class: 'grid2' }, h('div', null, check('intervals', 'Bike was intervals')), numIn('pack', `Pack (${units()})`)),
+      h('label', null, 'Note', h('input', { class: 'field', autocomplete: 'off', value: d.note ?? '', oninput: (ev) => set({ note: ev.target.value.trim() }) }))));
+  return h('section', { class: 'card today', 'aria-label': 'Today' },
+    h('div', { class: 'ex-head' }, h('h2', null, 'Today'), h('span', { class: 'muted small' }, fmtDate(now))),
+    check('min', 'Shoulder minimum: wall isometrics + cross-body stretch'),
+    check('walk', 'Walk after the biggest meal, 10–15 min'),
+    h('div', { class: 'form' },
+      h('div', { class: 'grid2' }, score('shoulder', 'Shoulder this morning (0–10)'), score('back', 'Low back this morning (0–10)'))),
+    check('pinch', 'Front-of-shoulder pinch yesterday'),
+    check('night', 'Shoulder woke me / night pain'),
+    cardio);
+}
+
+// The plan week: what changes, targets vs done, the tests, the check-in.
+function weekCard(pn, now) {
+  const { plan, week } = pn;
+  const info = week.info;
+  const pr = weekProgress(week, state.sessions, state.daily);
+  const line = (label, value, ok) => h('div', { class: `prog-row${ok ? ' ok' : ''}` }, h('span', null, label), h('b', null, value));
+  const ticked = state.settings.planTests?.[plan.id] || {};
+  const tests = week.n >= plan.weeks.length ? h('div', null,
+    h('p', { class: 'day-note-title', style: 'margin:12px 0 0' }, 'Phase tests'),
+    plan.tests.map((t) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: !!ticked[t.id], onchange: async (ev) => {
+        await saveSettings({ planTests: { ...state.settings.planTests, [plan.id]: { ...ticked, [t.id]: ev.target.checked } } });
+      } }), t.text))) : null;
+  return h('section', { class: 'card week', 'aria-label': 'Plan week' },
+    h('p', { class: 'muted small', style: 'margin:0' }, `${plan.name} · ${fmtDate(week.from, { weekday: undefined })} – ${fmtDate(week.to - DAY, { weekday: undefined })}`),
+    h('h2', null, week.over ? info.title : `Week ${week.n} of ${week.of}: ${info.title}`),
+    h('ul', { class: 'week-notes' },
+      info.notes.map((x) => h('li', null, x)),
+      h('li', null, h('b', null, 'Shoulder: '), info.shoulder),
+      info.rir ? h('li', null, `Effort: RIR ${info.rir}`) : null),
+    h('div', { class: 'prog' },
+      line('Strength days', `${pr.lifts}/3`, pr.lifts >= 3),
+      line('Armor', `${pr.armor}/2`, pr.armor >= 2),
+      line(`Bike (${info.bike.sessions} × ${info.bike.min}${info.bike.extraText ? ` ${info.bike.extraText}` : ''})`, `${pr.bike}/${pr.bikeTarget} min`, pr.bike >= pr.bikeTarget),
+      info.intervals ? line('Interval session', pr.intervals ? 'done' : '—', pr.intervals) : null,
+      line(info.saturday.text, pr.ruck ? `${pr.ruck} min${pr.pack ? ` · ${pr.pack} ${units()}` : ''}` : '—', pr.ruck >= info.saturday.min),
+      line('Shoulder minimum', `${pr.minDays}/7 days`, pr.minDays >= 6)),
+    tests,
+    h('a', { class: 'btn block', href: '#/checkin', style: 'display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:12px' }, 'Weekly check-in for Claude'));
+}
+
 async function startSession(day) {
   if (activeSession()) return go('#/session');
   const dl = deloadStatus(state.settings, state.sessions);
-  const s = newSession(day, state.program, state.sessions, { units: units(), deload: dl.active, location: currentLocation() });
+  const pn = planNow();
+  const loc = currentLocation();
+  const sp = sessionPlan(day, loc, pn);
+  const s = newSession(day, state.program, state.sessions, {
+    units: units(), deload: dl.active || sp.deload, location: loc, list: sp.list, plan: sp.plan, hold: holdFn(pn),
+  });
   state.sessions.push(s);
   await db.putSession(s);
   ls.del(`scroll:session/${s.id}`);
@@ -514,10 +653,18 @@ function viewSession(session) {
 
   const header = h('header', { class: 'top' },
     h('a', { class: 'icon-btn', href: live ? '#/' : '#/history', 'aria-label': 'Back' }, '‹'),
-    h('h1', null, `${dayTitle(session.day)}${locationOf(session) === 'home' ? ' · Home' : ''}`, progress),
+    h('h1', null, `${variantName(session.plan?.variant) || dayName(session.day) || dayTitle(session.day)}${locationOf(session) === 'home' ? ' · Home' : ''}`, progress),
     live ? stopwatch.el : null);
 
   const root = h('div', { class: 'session' }, header);
+  const plan = session.plan && planFor(state.program)?.id === session.plan.id ? planFor(state.program) : null;
+  if (plan) {
+    const info = plan.weeks[session.plan.week - 1] || plan.holding;
+    root.append(h('div', { class: 'day-note plan-line' },
+      h('p', null, h('b', null, `Week ${session.plan.week}: ${info.title}`), info.rir ? ` · RIR ${info.rir}` : ''),
+      session.plan.flare === 'cut' ? h('p', null, 'Flare protocol: shoulder and upper-body sets halved.')
+        : session.plan.flare === 'rebuild' ? h('p', null, 'Flare rebuild: full sets, shoulder weights hold.') : null));
+  }
   if (live && dayNotes(session.day).length) {
     root.append(dayNoteEl(dayNotes(session.day)));
   }
@@ -566,7 +713,8 @@ function exerciseCard(session, ei, live, save, pairLabel) {
   const wUnit = ex.notch ? 'notch' : ex.perHand ? `${unit} ea` : unit;
   const opts = { units: unit, before: session.startedAt, excludeId: session.id, day: session.day };
   const last = lastFor(e.exerciseId, state.sessions, opts);
-  const sug = live ? suggestWeight(ex, state.sessions, opts) : null;
+  const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn(planNow(), { before: session.startedAt, excludeId: session.id }) }) : null;
+  const rir = rirFor(ex, session);
   const prevNote = lastNote(e.exerciseId, state.sessions, opts);
   const inc = ex.notch ? 1 : ex.increment || (unit === 'kg' ? 1.25 : 2.5);
   const repBase = (si) => last?.sets[si]?.reps ?? last?.sets[last.sets.length - 1]?.reps ?? ex.repMax;
@@ -592,14 +740,17 @@ function exerciseCard(session, ei, live, save, pairLabel) {
     h('div', { class: 'meta' },
       h('span', { class: 'target' }, formatTarget({ ...ex, sets: e.sets.length }, false)),
       h('span', { class: 'muted' }, `${ex.restSec}s rest`),
+      rir ? h('span', { class: 'muted' }, `RIR ${rir}`) : null,
       badge ? h('span', { class: 'badge-up' }, badge) : null,
+      sug?.held ? h('span', { class: 'tag' }, 'HOLD') : null,
       ex.band ? h('span', { class: 'tag' }, 'BAND') : null),
     h('div', { class: 'last' },
       last
         ? [`Last${last.deload ? ' (deload)' : ''}${last.day !== session.day ? ` (${dayLabel(last.day)})` : ''} ${fmtDate(last.date, { weekday: undefined })}: `,
            h('b', null, formatSets(last.sets, unit, ex))]
         : 'Last: first time'),
-    prevNote ? h('div', { class: 'prev-note' }, `Note ${fmtDate(prevNote.date, { weekday: undefined })}: ${prevNote.note}`) : null);
+    prevNote ? h('div', { class: 'prev-note' }, `Note ${fmtDate(prevNote.date, { weekday: undefined })}: ${prevNote.note}`) : null,
+    sug?.held ? h('div', { class: 'last' }, `Same weight: ${sug.held}`) : null);
 
   // Weight stepper for all unticked sets
   const weightInputs = [];
@@ -807,7 +958,12 @@ function editPanel(session, ei) {
     session.entries = session.entries.map((x, i) => (i === ei ? r.entry : x));
     autosave(session);
     await flushSave(session.id);
-    if (permanent.checked) await saveProgram(updateEverywhere(state.program, e.exerciseId, ex, [locationOf(session), session.day]));
+    if (permanent.checked) {
+      // The plan may have changed today's set count (week 1, flare); the program keeps its own unless Sets was edited.
+      const progEx = programList(state.program, session.day, locationOf(session)).find((x) => x.id === e.exerciseId);
+      const sets = setCount === e.sets.length && progEx ? progEx.sets : ex.sets;
+      await saveProgram(updateEverywhere(state.program, e.exerciseId, { ...ex, sets }, [locationOf(session), session.day]));
+    }
     toast(r.kept ? `Saved · kept ${r.kept} logged set${r.kept > 1 ? 's' : ''}` : permanent.checked ? 'Saved to workout and program' : 'Saved for this workout');
     route();
   }
@@ -893,6 +1049,9 @@ function showEntry(ei) {
     app.querySelector(`.card[data-ei="${ei}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
 }
 
+/** A program slot's plan fields (`only`, `fromWeek`), kept when its exercise is swapped. */
+const planSlot = (x) => Object.fromEntries(['only', 'fromWeek'].filter((k) => x?.[k] != null).map((k) => [k, x[k]]));
+
 // Inline form that replaces an exercise card to swap it mid-workout.
 function swapPanel(session, ei) {
   const e = session.entries[ei];
@@ -913,7 +1072,7 @@ function swapPanel(session, ei) {
     autosave(session);
     await flushSave(session.id);
     if (permanent.checked) {
-      const list = programList(state.program, session.day, loc).map((x) => (x.id === e.exerciseId ? { ...ex } : x));
+      const list = programList(state.program, session.day, loc).map((x) => (x.id === e.exerciseId ? { ...ex, ...planSlot(x) } : x));
       await saveProgram(withProgramList(state.program, session.day, loc, list));
     }
     toast(r.kept ? `${e.name} kept (has sets) · ${ex.name} added` : `Swapped to ${ex.name}`);
@@ -1066,7 +1225,8 @@ function viewHistory(tab) {
       const mins = Math.round((s.finishedAt - s.startedAt) / 60000);
       return h('a', { href: `#/session/${s.id}` },
         h('div', null,
-          h('div', { class: 'l1' }, `${fmtDate(s.startedAt, { year: 'numeric' })} · ${dayLabel(s.day)}${locationOf(s) === 'home' ? ' · Home' : ''} `, s.deload ? h('span', { class: 'tag deload' }, 'DELOAD') : null),
+          h('div', { class: 'l1' }, `${fmtDate(s.startedAt, { year: 'numeric' })} · ${variantName(s.plan?.variant) || dayLabel(s.day)}${locationOf(s) === 'home' ? ' · Home' : ''} `, s.deload ? h('span', { class: 'tag deload' }, 'DELOAD') : null),
+          s.plan ? h('div', { class: 'l2' }, `Plan week ${s.plan.week}${s.plan.flare ? ` · flare ${s.plan.flare}` : ''}`) : null,
           h('div', { class: 'l2' }, `${sets} sets · ${mins} min`)));
     })));
   } else {
@@ -1149,7 +1309,8 @@ function viewProgram(loc, day) {
       h('div', { class: 'ex-head' }, labels[i] ? h('span', { class: 'pair' }, labels[i]) : null,
         h('h2', null, ex.name, shared.map((name) => h('span', { class: 'tag', style: 'margin-left:6px' }, `ALSO ${name.toUpperCase()}`)))),
       ex.cue ? h('p', { class: 'cue' }, ex.cue) : null,
-      h('div', { class: 'meta muted' }, `${formatTarget(ex)} · ${ex.restSec}s rest · ${loadLabel(ex)}`),
+      h('div', { class: 'meta muted' }, [formatTarget(ex), `${ex.restSec}s rest`, loadLabel(ex),
+        ex.only ? `${variantName(ex.only)} only` : null, ex.fromWeek ? `from week ${ex.fromWeek}` : null].filter(Boolean).join(' · ')),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', disabled: i === 0, 'aria-label': 'Move up', onclick: () => move(loc, day, i, -1) }, '↑'),
         h('button', { class: 'btn small', disabled: i === list.length - 1, 'aria-label': 'Move down', onclick: () => move(loc, day, i, 1) }, '↓'),
@@ -1314,7 +1475,11 @@ function exerciseForm(loc, day, index, mode) {
       const taken = new Set([...exerciseCatalog(state.program, state.sessions).keys()]);
       id = makeExerciseId(fields.name, taken);
     }
-    const ex = { id, ...fields };
+    // Keep what the form doesn't show: an edit keeps the exercise's plan tags
+    // (muscles, shoulder, rir…) and slot fields; a swap keeps the slot's plan fields.
+    const kept = mode === 'edit' ? { ...orig } : reuse?.value ? { ...exerciseDef(reuse.value) } : {};
+    for (const k of ['group', 'measure', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
+    const ex = { ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields };
     const next = [...list];
     if (mode === 'add') next.push(ex);
     else next[index] = ex;
@@ -1326,6 +1491,41 @@ function exerciseForm(loc, day, index, mode) {
     route();
   }
   return form;
+}
+
+// ---------------------------------------------------------------- weekly check-in
+
+// The report Claude reads: copy or share it into the chat (see .claude/skills/checkin).
+function viewCheckin() {
+  const root = h('div', null, topBar('Weekly check-in'));
+  const text = buildCheckin({ program: state.program, settings: state.settings, sessions: state.sessions, daily: state.daily });
+  const box = h('textarea', { class: 'note report', readonly: true, rows: '14', 'aria-label': 'Check-in report' });
+  box.value = text;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied. Paste it to Claude');
+    } catch {
+      box.focus();
+      box.select();
+      toast('Select all and copy');
+    }
+  }
+  async function share() {
+    try {
+      if (navigator.share) await navigator.share({ title: `Gym check-in ${dateKey(Date.now())}`, text });
+      else await copy();
+    } catch (err) { if (err.name !== 'AbortError') await copy(); }
+  }
+  root.append(
+    h('p', { class: 'small' }, 'Once a week, send this to Claude with ', h('b', null, '/checkin'),
+      '. It covers this plan week and the last one: sessions set by set, the daily log, bike and ruck minutes, sets per muscle group, the flare state and the tests.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', onclick: copy }, 'Copy'),
+      h('button', { class: 'btn', onclick: share }, 'Share…')),
+    box,
+    h('p', { class: 'muted small' }, 'Paste it into the chat, not into the repository: the repository is public. Claude ships program changes as an app update, and the home screen shows what changed.'));
+  return root;
 }
 
 // ---------------------------------------------------------------- settings & backup
@@ -1354,6 +1554,26 @@ function viewSettings() {
       h('label', { class: 'btn block', style: 'display:flex;align-items:center;justify-content:center' },
         'Import backup (JSON)',
         h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: (ev) => importJSON(ev.target) }))));
+
+  const pn = planNow();
+  if (pn) {
+    const shift = async (weeks, msg) => {
+      await saveSettings({ planStart: { ...s.planStart, [pn.plan.id]: shiftStart(pn.start, weeks) } });
+      toast(msg);
+      route();
+    };
+    root.append(h('h3', null, 'Training plan'),
+      h('p', { class: 'small' }, `${pn.plan.name}: week ${pn.week.n}${pn.week.over ? '' : ` of ${pn.week.of}`}. Week 1 began ${fmtDate(pn.start, { year: 'numeric' })}.`),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', onclick: () => shift(1, 'Repeating a week') }, 'Repeat a week'),
+        h('button', { class: 'btn small', onclick: () => shift(-1, 'Skipped ahead a week') }, 'Skip ahead a week'),
+        h('button', { class: 'btn small', onclick: () => { if (confirm('Start week 1 over, from this week?')) shift(Math.round((weekStart(Date.now()) - pn.start) / (7 * DAY)), 'Week 1 starts this week'); } }, 'Restart at week 1')),
+      h('p', { class: 'muted small' }, '“Repeat a week” moves you back one week (when a test or a flare means doing a week again).'),
+      h('p', { class: 'small' }, pn.flare ? `Flare protocol: ${pn.flare.phase}, day ${pn.flare.day}.` : 'Flare protocol: off.'),
+      h('div', { class: 'row' }, pn.flare
+        ? h('button', { class: 'btn small', onclick: async () => { await saveSettings({ flare: null }); toast('Flare protocol ended'); route(); } }, 'End flare protocol')
+        : h('button', { class: 'btn small', onclick: async () => { if (confirm('Start the flare protocol? 5 days of half shoulder volume, then 9 days of full sets with no shoulder increases.')) { await saveSettings({ flare: { startedAt: Date.now() } }); route(); } } }, 'Start flare protocol')));
+  }
 
   root.append(h('h3', null, 'Deload'),
     h('p', { class: 'small' }, dl.active
@@ -1410,7 +1630,7 @@ async function shareOrDownload(filename, text, type) {
 
 async function exportJSON() {
   await flushSave();
-  const data = buildExport({ program: state.program, settings: state.settings, sessions: state.sessions });
+  const data = buildExport({ program: state.program, settings: state.settings, sessions: state.sessions, daily: state.daily });
   const ok = await shareOrDownload(`gym-tracker-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
   if (ok) {
     await saveSettings({ lastBackupAt: Date.now() });
@@ -1441,6 +1661,7 @@ async function importJSON(input) {
   const progDiff = data.program && !oldProgram && !programsEqual(data.program, state.program);
   const savedIn = mergeSavedPrograms(state.settings.savedPrograms, data.settings?.savedPrograms);
   const newSaved = savedIn.length - (state.settings.savedPrograms || []).length;
+  const dailyIn = mergeDaily(state.daily, data.daily);
   const lines = [
     `Import backup from ${data.exportedAt ? fmtDate(Date.parse(data.exportedAt), { year: 'numeric' }) : 'unknown date'}?`,
     `• ${plan.added.length} new session(s) will be added`,
@@ -1448,6 +1669,7 @@ async function importJSON(input) {
     plan.identical ? `• ${plan.identical} already present` : null,
     progDiff ? '• The backup has a different program (you’ll be asked)' : null,
     newSaved ? `• ${newSaved} saved program(s) will be added` : null,
+    dailyIn.added ? `• ${dailyIn.added} day(s) of the daily log will be added or filled in` : null,
     oldProgram ? '• The backup’s program is the old A/B one, so your current program is kept' : null,
   ].filter(Boolean);
   if (!confirm(lines.join('\n'))) return;
@@ -1458,6 +1680,7 @@ async function importJSON(input) {
   }
   if (toWrite.length) await db.putSessions(toWrite);
   if (newSaved) await saveSettings({ savedPrograms: savedIn });
+  if (dailyIn.added) { state.daily = dailyIn.daily; await db.setKV('daily', state.daily); }
   if (progDiff && confirm('Replace your current program with the one from the backup?\n\nCancel keeps your current program.')) {
     const incomingUnit = data.program.unit || data.settings?.units || 'lb';
     await saveProgram({ ...data.program, unit: incomingUnit });
@@ -1466,6 +1689,12 @@ async function importJSON(input) {
   const inc = data.settings || {};
   const latest = (k) => Math.max(state.settings[k] || 0, inc[k] || 0) || null;
   await saveSettings({ lastDeloadAt: latest('lastDeloadAt'), deloadStartedAt: latest('deloadStartedAt'), lastBackupAt: latest('lastBackupAt') });
+  // Plan start, tests and flare: keep mine where I have them.
+  await saveSettings({
+    planStart: { ...(inc.planStart || {}), ...(state.settings.planStart || {}) },
+    planTests: { ...(inc.planTests || {}), ...(state.settings.planTests || {}) },
+    flare: state.settings.flare ?? inc.flare ?? null,
+  });
   state.sessions = await db.getAllSessions();
   toast(`Imported ${toWrite.length} session(s)`);
   route();
@@ -1485,8 +1714,9 @@ async function clearData() {
 // ---------------------------------------------------------------- boot
 
 async function load() {
-  const [program, settings, sessions] = await Promise.all([db.getKV('program'), db.getKV('settings'), db.getAllSessions()]);
+  const [program, settings, sessions, daily] = await Promise.all([db.getKV('program'), db.getKV('settings'), db.getAllSessions(), db.getKV('daily')]);
   state.settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  state.daily = daily || {};
   state.program = program || { ...structuredClone(SEED_PROGRAM), unit: 'lb', updatedAt: Date.now() };
   state.sessions = sessions || [];
   if (!program) {
@@ -1496,6 +1726,12 @@ async function load() {
     await db.setKV('settings', state.settings);
   } else {
     await applyProgramUpdates();
+  }
+  // A plan program starts its week count on the Monday of the week it arrives.
+  const plan = planFor(state.program);
+  if (plan && state.settings.planStart?.[plan.id] == null) {
+    state.settings.planStart = { ...state.settings.planStart, [plan.id]: weekStart(Date.now()) };
+    await db.setKV('settings', state.settings);
   }
   if (!settings) await db.setKV('settings', state.settings);
 }

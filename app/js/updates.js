@@ -7,11 +7,13 @@
 // superseded by the 3-day redesign, which replaces the whole program.
 //
 // The Oct 2026 updates build on the paired program (programs/paired-2026-10.js).
-// The straight-sets update replaces it with the current seed. An update with
-// `archive` saves the program it replaces under Saved programs, with those
-// day notes, so it can be restored.
+// The straight-sets update replaces it with the straight-sets program
+// (programs/straight-sets-2026-11.js); Phase 1 replaces that with the current
+// seed. An update with `archive` saves the program it replaces under Saved
+// programs, with those day notes, so it can be restored.
 import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercises, updateEverywhere, programList, withProgramList, SLOT_KEYS, SLOTS, dayLabel } from './logic.js';
 import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-10.js';
+import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
 import { SEED_PROGRAM } from './seed.js';
 
 /** 3-day full body + Armor (Oct 2026): replaces an A/B program, gym and home. */
@@ -444,10 +446,10 @@ export function calvesUpdate(program) {
  * it replaces is saved (see `archive`) and the notice offers Undo.
  */
 export function straightSetsUpdate(program) {
-  if (!isDayProgram(program) || program.name === SEED_PROGRAM.name) return { program, changes: [] };
+  if (!isDayProgram(program) || program.name === STRAIGHT_PROGRAM.name) return { program, changes: [] };
   const unit = program.unit || 'lb';
   return {
-    program: convertProgramUnits({ ...structuredClone(SEED_PROGRAM), unit: 'lb' }, 'lb', unit),
+    program: convertProgramUnits({ ...structuredClone(STRAIGHT_PROGRAM), unit: 'lb' }, 'lb', unit),
     changes: [
       'Straight sets every day: all sets of one exercise, then the next, with a fixed rest. No more pairs',
       'Lifting days open with the sleeper stretch and the shoulder primer, then Copenhagens (right ×2) and a dowel kickstand hinge right before the legs',
@@ -480,13 +482,37 @@ export function lowerBodyAbsUpdate(program) {
   const changes = [];
   for (const [loc, day] of ABS_DAYS) {
     if (loc === 'home' && !p.home) continue;
-    const want = programList(SEED_PROGRAM, day, loc).map((x) => x.id).join();
+    const want = programList(STRAIGHT_PROGRAM, day, loc).map((x) => x.id).join();
     if (programList(p, day, loc).map((x) => x.id).join() === want) continue;
-    p = rebuildFromSeed(p, day, loc, SEED_PROGRAM);
+    p = rebuildFromSeed(p, day, loc, STRAIGHT_PROGRAM);
     changes.push(ABS_CHANGES[`${loc} ${day}`]);
   }
   if (changes.length) changes.push('These three days no longer open with the sleeper stretch, shoulder primer, Copenhagens and dowel hinge. Mon at home, Wed at the gym and Fri at home are unchanged');
   return { program: p, changes };
+}
+
+/**
+ * Phase 1: Calm & capacity (Nov 2026). Replaces the whole program, gym and
+ * home, with the plan-driven seed (program.plan = 'phase1-2026-11'); plan.js
+ * then adjusts each session to the plan week. Exercise ids carry over where
+ * the exercise is the same, so history and progression continue. The program
+ * it replaces is saved (see `archive`) and the notice offers Undo.
+ */
+export function phase1Update(program) {
+  if (!isDayProgram(program) || program.plan === SEED_PROGRAM.plan) return { program, changes: [] };
+  const unit = program.unit || 'lb';
+  return {
+    program: convertProgramUnits({ ...structuredClone(SEED_PROGRAM), unit: 'lb' }, 'lb', unit),
+    changes: [
+      'Phase 1 (6 weeks): the app now knows the plan week and adjusts each session. Week 1 is 2 sets of everything, week 4 adds a third lateral-raise day, week 6 is an automatic deload',
+      'Mon Strength A: leg press, split squat, leg curl, pulldown, chest-supported row, cable lateral raise (to 60–70°), calf raise, Pallof, suitcase carry',
+      'Wed Strength B: hip thrust, kickstand RDL, step-up, incline push-up plus, DB floor press, cable row, pushdown, Copenhagen, dead bug',
+      'Fri Strength C: leg press, leg curl, cable hip abduction, pulldown, push-up plus, lateral raise, curl, calf raise, reverse crunch',
+      'Armor (Tue/Thu): hip abduction, row to ER at 90/90, side-lying shoulder drill, wall slide, side plank, hip flexor stretch; Armor 1 adds bird dog and partial sit-ups, Armor 2 Copenhagens and roll-ups',
+      'New on the home screen: Today (shoulder minimum, morning scores, bike and ruck minutes), the plan week, the flare protocol and a weekly check-in for Claude',
+      'Your previous program is saved under Program → Saved programs. History carries over either way',
+    ],
+  };
 }
 
 export const PROGRAM_UPDATES = [
@@ -504,4 +530,6 @@ export const PROGRAM_UPDATES = [
   { id: 'straight-sets-2026-11', title: 'Straight sets: hips, shoulder, muscle', apply: straightSetsUpdate,
     archive: { name: 'Full body, paired (Oct 2026)', notes: PAIRED_NOTES } },
   { id: 'lower-body-abs-2026-11', title: 'Lower body + abs: Mon/Fri gym, Wed home', apply: lowerBodyAbsUpdate },
+  { id: 'phase1-2026-11', title: 'Phase 1: Calm & capacity', apply: phase1Update,
+    archive: { name: 'Straight sets: hips, shoulder, muscle (Nov 2026)', notes: STRAIGHT_NOTES } },
 ];

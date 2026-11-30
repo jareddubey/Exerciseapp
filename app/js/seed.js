@@ -1,210 +1,204 @@
-// Default program: full body Mon/Wed/Fri plus Armor (core, hips, right
-// shoulder) on Tue/Thu, at the gym and at home, in straight sets. Editable
-// in-app; this is used on first launch and by the straight-sets update
-// (updates.js). The paired program before it is in programs/paired-2026-10.js.
+// Default program: Phase 1 "Calm & capacity" (6 weeks from Mon Nov 30 2026).
+// Three strength days (Mon A, Wed B, Fri C) and two Armor days (Tue, Thu),
+// at the gym and at home. plan.js adjusts each session to the plan week
+// (week 1 two sets, extra lateral-raise day from week 4, week 6 deload),
+// the flare protocol and the shoulder progression rule. The program before it
+// is frozen in programs/straight-sets-2026-11.js.
 //
-// Two goals, during a small calorie deficit:
-// 1. Hips and shoulder. The right leg doesn't yet support a hinge: the front
-//    and side of the right hip grip, and a right-foot-forward kickstand RDL
-//    loads the left low back. Copenhagens (right ×2) wake the right adductor
-//    magnus right before the legs, the dowel kickstand hinge practises the
-//    pattern, and single-leg work starts on the right. (Mon/Fri at the gym and
-//    Wed at home skip these primers.)
-//    The left hip pinches at the front in deep flexion, so depth stops short
-//    of it. Right biceps tenodesis + labral debridement June 19 2026: curls,
-//    rows and pulldowns stay within the PT's limits; daily shoulder control
-//    work (easy primer on lifting days, the full dose on Armor) and a daily
-//    posterior capsule stretch, alternating sleeper and cross-body.
-// 2. Keep (or build) muscle, with the loads kept heavy. Prefill and
-//    progression follow each day's own history.
-// 3. Abdominal strength (Nov 2026): Monday and Friday at the gym are lower
-//    body + abs (leg press, leg extension, leg curl, then crunch variations,
-//    dead bugs and a bent-knee hollow hold); Wednesday at home is single-leg
-//    work, glute bridges and Pilates roll-backs and roll-ups. No primers on
-//    these three days. Monday at home,
-//    Wednesday at the gym and Friday at home are unchanged.
+// Built around:
+// - Right shoulder, 5 months after biceps tenodesis (subpectoral), labral
+//   debridement and subacromial decompression, with an old remplissage. The
+//   deltoid is weak and the subdeltoid bursa irritable, so the deltoid is
+//   rebuilt with daily wall isometrics (logged on Today, not here) and light
+//   lateral raises to 60–70°, posterior-cuff work stays short-lever, and
+//   pressing stays short of the end range (floor press, incline push-up).
+//   90/90 ER is cleared, so the row to ER at 90/90 stays.
+// - Low back (disc degeneration, sensitive left iliolumbar/QL): no barbell on
+//   the back, carries and anti-rotation work to make QL and lateral hip share.
+// - Hips: left anterior hip pinches in deep flexion and under-uses its
+//   abductors; right TFL/glute min grips and the right adductor is sleepy.
+//   Abduction is posterior-biased (leg slightly behind), single-leg work
+//   starts on the right, Copenhagens are right ×2, left ×1.
 //
-// Also built around a sensitive lower back (no axial loading, stop before the
-// pelvis tucks) and a right shoulder that dislikes end-range overhead and
-// anterior pinch (remplissage ~10 yr ago).
-//
-// Each exercise below is its identity (name, cue, load), shared everywhere it
-// appears so its history is shared. `p()` adds the per-day prescription:
-// sets, rep range and rest (the rest after each set). No pairs: every
-// exercise is straight sets.
+// Exercise identity (shared by id everywhere): name, cue, load flags,
+// increment, `muscles` (weekly volume), `shoulder` ('rehab' = light shoulder
+// drill, progresses only after 2 clean sessions in a row; 'load' = upper-body
+// lift, held after a shoulder flag), `rir` (target reps in reserve) and
+// `fixedSets` (week 1's 2-set cap and the flare cut leave it alone).
+// Per-day prescription: p(ex, sets, repMin, repMax, restSec, extra), where
+// extra may set `only` ('armor1' | 'armor2') and `fromWeek`.
+const p = (ex, sets, repMin, repMax, restSec, extra = {}) => ({ ...ex, sets, repMin, repMax, restSec, ...extra });
 
-const p = (ex, sets, repMin, repMax, restSec) => ({ ...ex, sets, repMin, repMax, restSec });
+// ---------- legs ----------
+const LEG_PRESS = { id: 'leg_press', name: 'Leg press', increment: 10, muscles: ['quads'], rir: '1–2', cue: 'Feet high, a bit wider, toes slightly out · stop before the pelvis tucks or the left hip pinches' };
+const SPLIT_SQUAT = { id: 'split_squat', name: 'Split squat', increment: 5, perSide: true, muscles: ['quads'], rir: '2', cue: 'Right leg forward first · DB in the hand opposite the front leg, other hand on a rack · back knee down to a pad, torso tall, ribs down · stop short of any front-hip pinch' };
+const LEG_CURL = { id: 'leg_curl', name: 'Seated leg curl', increment: 5, muscles: ['hamstrings'], rir: '1–2', cue: '3 s lowering' };
+const HIP_THRUST = { id: 'hip_thrust', name: 'Hip thrust', increment: 10, muscles: ['glutes'], rir: '2', cue: 'Machine, or bench + bar/DB with a pad · ribs down, chin tucked · stop at a straight line, no arch past it · 1-s squeeze' };
+const KICKSTAND = { id: 'kickstand_rdl', name: 'Kickstand RDL', increment: 5, perSide: true, muscles: ['hamstrings', 'glutes'], rir: '2–3', cue: 'Right side first · DB in front, both hands · hips back, 3 s down, until the front hamstring loads · stop where the pelvis stops tipping · left low back talks → swap to a cable pull-through 3 × 12' };
+const STEP_UP = { id: 'step_up', name: 'Step-up', increment: 5, perHand: true, perSide: true, muscles: ['quads', 'glutes'], rir: '2', cue: 'Right leg first · mid-shin to knee-height box, lower if the left hip pinches · drive through the whole front foot, back foot just along for the ride · slow down' };
+const CABLE_ABD = { id: 'cable_hip_abduction', name: 'Standing cable hip abduction', increment: 2.5, perSide: true, muscles: ['glutes'], rir: '2', cue: 'Left side first · leg slightly behind you, toes forward (back of the glute med, not the TFL) · trunk still, no hiking the hip' };
+const CALF = { id: 'single_leg_calf_raise', name: 'Single-leg calf raise', increment: 5, perSide: true, muscles: ['calves'], rir: '1–2', cue: 'On a step, hand on the wall, DB in the same-side hand · weaker side first, the other side matches its reps · slow stretch, pause at the top' };
+const COPENHAGEN = { id: 'copenhagen_plank', name: 'Copenhagen plank', increment: 0, bodyweight: true, measure: 'time', fixedSets: true, muscles: ['adductors'], cue: 'Sets 1–2 right leg on the bench, set 3 left · short lever: knee on the bench · body straight · long lever once 30 s is easy' };
 
-// ---------- warm-up and rehab, every day ----------
-// Shoulder first (sleeper stretch, then the easy primer), then the hip primer
-// right before the legs: Copenhagens and the dowel kickstand hinge.
-const SLEEPER = { id: 'sleeper_stretch', name: 'Sleeper stretch (right)', increment: 0, bodyweight: true, measure: 'time', cue: 'Lie on the right side, rolled back 20–30°, elbow a bit below shoulder height · left hand eases the forearm toward the floor · stretch at the back of the shoulder, never a front pinch' };
-// Horizontal abduction and flexion only: ER is easy and the row to ER covers it,
-// and a straight arm past 1 lb aches at the front of the shoulder.
-const CUFF = { id: 'side_lying_cuff_supersets', name: 'Right-shoulder superset', increment: 0.5, cue: 'Side-lying, straight arm, 1 lb: horizontal abduction, stop at the body line → flexion, stop short of overhead, before any pinch · 2-s pause up, 3-s down · end the set when form slips (shrug, trunk rolls back, elbow bends)' };
-// Sets 1–2 work the right adductors (an old proximal adductor magnus injury
-// leaves them sleepy), set 3 the left, whose adductor already grips.
-const COPENHAGEN = { id: 'copenhagen_plank', name: 'Copenhagen plank', increment: 0, bodyweight: true, measure: 'time', cue: 'Sets 1–2 right leg on the bench, set 3 left · short lever: knee on the bench · body straight · a primer before the legs: stop with ~10 s left · long lever once 30 s is easy' };
-const DOWEL_HINGE = { id: 'dowel_kickstand_hinge', name: 'Dowel kickstand hinge', increment: 0, bodyweight: true, perSide: true, cue: 'Right side first · dowel along the spine, touching head, upper back and tailbone · kickstand stance, weight on the front foot · hips back until the front hamstring loads, then push the floor away to stand · stop just before the tailbone leaves the dowel (that’s the low back moving)' };
-
-const primers = () => [
-  p(SLEEPER, 3, 30, 30, 15),
-  p(CUFF, 2, 8, 10, 30),
-  p(COPENHAGEN, 3, 15, 30, 30),
-  p(DOWEL_HINGE, 1, 6, 8, 30),
-];
-
-// ---------- gym ----------
-const LEG_CURL = { id: 'leg_curl', name: 'Seated leg curl', increment: 5, cue: '' };
-const LATERAL = { id: 'db_lateral_raise', name: 'DB lateral raise', increment: 2.5, perHand: true, cue: 'Light · to shoulder height · thumbs level, no pouring · arms slightly forward' };
-const STANDING_CURL = { id: 'standing_bicep_curl', name: 'Standing bicep curl', increment: 5, perHand: true, cue: 'Elbows at your sides · don’t let them drift back at the bottom · add reps before weight' };
-const HAMMER = { id: 'hammer_curl', name: 'Hammer curl', increment: 5, perHand: true, cue: '' };
-const SL_CALF = { id: 'single_leg_calf_raise', name: 'Single-leg calf raise', increment: 5, perSide: true, cue: 'On a step, hand on the wall, DB in the same-side hand · weaker side first, the other side matches its reps · slow stretch, pause at the top' };
-const KICKSTAND = { id: 'kickstand_rdl', name: 'Kickstand RDL', increment: 5, perSide: true, cue: 'Right side first · front foot carries the weight, back toes just for balance · one DB in front, both hands · hips back, 3 s down, until the front hamstring loads, then push the floor away to stand · stop where the pelvis stops tipping (tap the box) · left low back talks → higher box or lighter' };
-const LEG_PRESS = { id: 'leg_press', name: 'Leg press', increment: 10, cue: 'Feet high, a bit wider, toes slightly out · stop before the pelvis tucks or the left hip pinches' };
-const LAT_PD = { id: 'lat_pull_down', name: 'Lat pulldown (neutral grip)', increment: 5, cue: 'Light · full stretch only as far as the shoulder is happy' };
+// ---------- upper body ----------
+const PULLDOWN = { id: 'lat_pull_down', name: 'Lat pulldown (neutral grip)', increment: 5, muscles: ['back'], shoulder: 'load', rir: '3', cue: 'Full stretch only as far as the shoulder is happy · Phase 1 test: 3 × 12 at half your bodyweight' };
+const DB_ROW = { id: 'db_chest_supported_row', name: 'Chest-supported incline DB row', increment: 5, perHand: true, muscles: ['back'], shoulder: 'load', rir: '3', cue: 'Chest on a ~30° bench · neutral grip · no shrug' };
+const CABLE_ROW = { id: 'seated_cable_row', name: 'Seated cable row (neutral)', increment: 5, muscles: ['back'], shoulder: 'load', rir: '3', cue: 'Tall chest · elbows stop at the torso line · no yanking' };
 // Same id as the incline push-up, so its bar-notch history continues.
-const PUSH_UP_PLUS = { id: 'push_up', name: 'Incline push-up plus', increment: 0, notch: true, cue: 'Bar in a rack (a bench at home) · elbows ~45° · at the top, push the floor away until the shoulder blades spread · 3 × 15 at one height → drop the bar a notch' };
-const PALLOF = { id: 'pallof', name: 'Cable Pallof press', increment: 2.5, perSide: true, cue: 'Resist the rotation · ribs down · slow' };
-// The front leg's adductor magnus and glute carry a split squat, so it's the
-// second "right leg supports me" exercise. The DB opposite the front leg
-// makes that hip hold the pelvis level too.
-const SPLIT_SQUAT = { id: 'split_squat', name: 'Split squat', increment: 5, perSide: true, cue: 'Right leg forward first · DB in the hand opposite the front leg, other hand on a rack · back knee down to a pad, torso tall, ribs down · push through the whole front foot · stop short of any front-hip pinch' };
-const LEG_EXT = { id: 'leg_ext', name: 'Leg extension', increment: 5, cue: 'If it stalls, check seat depth and pad position' };
+const PUSH_UP = { id: 'push_up', name: 'Incline push-up plus', increment: 0, notch: true, muscles: ['chest'], shoulder: 'load', rir: '2–3', cue: 'Bar in a rack (a bench at home) · elbows ~45° · at the top push the floor away until the shoulder blades spread · 3 × 15 at one height → drop the bar a notch' };
+const FLOOR_PRESS = { id: 'db_floor_press', name: 'DB floor press (neutral grip)', increment: 5, perHand: true, muscles: ['chest', 'triceps'], shoulder: 'load', rir: '3', cue: 'Lying on the floor · elbows ~45° · pause the upper arms on the floor, no bounce · the floor keeps you out of the range that pinches the front' };
+const PUSHDOWN = { id: 'tri_pushdown', name: 'Rope triceps pushdown', increment: 5, muscles: ['triceps'], shoulder: 'load', rir: '2', cue: 'Elbows at your sides' };
+const CURL = { id: 'standing_bicep_curl', name: 'DB curl', increment: 5, perHand: true, muscles: ['biceps'], shoulder: 'load', rir: '2', cue: 'Same weight both arms, set by the right · elbows at your sides · hammer grip every other week' };
+// Deltoid rebuild: the bursa dislikes the top of the range, so 60–70° for now.
+const CABLE_LATERAL = { id: 'cable_lateral_raise', name: 'Cable lateral raise (to 60–70°)', increment: 2.5, perSide: true, muscles: ['side_delt'], shoulder: 'rehab', rir: '3–4', cue: 'Low pulley, cable behind you · arm ~30° forward of straight out, thumb up · only to 60–70° · 3 s down · stop when the shoulder stops feeling centered' };
+const BAND_LATERAL = { id: 'band_lateral_raise', name: 'Band lateral raise (to 60–70°)', increment: 0, band: true, perSide: true, muscles: ['side_delt'], shoulder: 'rehab', rir: '3–4', cue: 'Stand on the band · arm ~30° forward of straight out, thumb up · only to 60–70° · 3 s down · stop when the shoulder stops feeling centered' };
 
-// ---------- abs (Mon/Fri at the gym, Wed at home) ----------
-// Same id as the old dead bug, so its history continues.
-const DEAD_BUG = { id: 'dead_bug', name: 'Dead bug', increment: 0, bodyweight: true, perSide: true, cue: 'Brace, ribs down, keep the natural low-back curve (don’t press flat) · slow · arms only as far overhead as is comfortable' };
-const REVERSE_CRUNCH = { id: 'reverse_crunch', name: 'Reverse crunch', increment: 0, bodyweight: true, cue: 'Knees bent · roll the hips up off the floor with the abs, no swinging · 3 s down' };
-const HOLLOW_HOLD = { id: 'bent_knee_hollow_hold', name: 'Bent-knee hollow hold', increment: 0, bodyweight: true, measure: 'time', cue: 'Knees bent over the hips · low back stays down · shoulders just off the floor · breathe' };
-const CRUNCH = { id: 'controlled_crunch', name: 'Controlled crunch', increment: 0, bodyweight: true, cue: 'Hands at the temples, no pulling on the neck · curl the ribs toward the pelvis · 1-s pause, slow down' };
-const PARTIAL_SIT_UP = { id: 'partial_sit_up', name: 'Partial sit-up', increment: 0, bodyweight: true, cue: 'Knees bent, feet flat · curl up until the shoulder blades clear the floor, about halfway · slow down, one vertebra at a time' };
+// ---------- core ----------
+const PALLOF = { id: 'pallof', name: 'Cable Pallof press', increment: 2.5, perSide: true, muscles: ['core'], cue: 'Ribs down · press out, 2-s hold, resist the rotation' };
+const CARRY = { id: 'suitcase_carry', name: 'Suitcase carry', increment: 5, perHand: true, perSide: true, measure: 'distance', muscles: ['core'], cue: 'A DB you could carry for 90 s · stand tall, no lean, slow steps · right hand last · QL and lateral hip share the work' };
+const DEAD_BUG = { id: 'dead_bug', name: 'Dead bug', increment: 0, bodyweight: true, perSide: true, muscles: ['core'], cue: 'Brace, ribs down, keep the natural low-back curve · slow · arms overhead only as far as is comfortable' };
+const REVERSE_CRUNCH = { id: 'reverse_crunch', name: 'Reverse crunch', increment: 0, bodyweight: true, muscles: ['core'], cue: 'Knees bent · roll the hips up with the abs, no swinging · 3 s down · not in the first hour after waking' };
+const PARTIAL_SIT_UP = { id: 'partial_sit_up', name: 'Partial sit-up', increment: 0, bodyweight: true, muscles: ['core'], cue: 'Feet flat, unanchored · curl up until the shoulder blades clear the floor · down one vertebra at a time · not in the first hour after waking' };
+const ROLL_UP = { id: 'assisted_pilates_roll_up', name: 'Assisted Pilates roll-up', increment: 0, bodyweight: true, muscles: ['core'], cue: 'Knees bent, hands behind the thighs (or a band round the feet) · peel up one vertebra at a time, roll down slowly · not in the first hour after waking' };
+const BIRD_DOG = { id: 'bird_dog', name: 'Bird dog', increment: 0, bodyweight: true, perSide: true, muscles: ['core'], cue: '5-s hold each rep · brace, no sagging or hip rotation' };
+const SIDE_PLANK = { id: 'side_plank', name: 'Side plank', increment: 0, bodyweight: true, perSide: true, measure: 'time', muscles: ['core'], cue: 'Straight line, hips up · on your knees for the right elbow until 30 s is comfortable' };
 
-// ---------- armor ----------
-// Recovery, mobility and motor control, before or after the long dog walk.
-// The shoulder drills are light: stop a set when the shoulder stops feeling
-// centered, not at failure. Same at the gym and at home except the row to ER
-// (cable or band).
-// Two weeks in place of the dead bug while the left adductor and hip flexor
-// grip in 90-90; swap the dead bug back in (its history is kept) once wk 2 is clean.
-const SUPPORTED_DEAD_BUG = { id: 'supported_dead_bug', name: 'Supported dead bug', increment: 0, bodyweight: true, perSide: true, cue: 'Wk 1: calves on a bench, arm reaches only, on a long exhale → once clean, hands press into knees, 5-s holds · Wk 2: one hand presses its knee while the other leg reaches low, clean side first · end the set when the left adductor grips' };
-const BIRD_DOG = { id: 'bird_dog', name: 'Bird dog', increment: 0, bodyweight: true, perSide: true, cue: '5-s hold each rep · brace, no sagging or hip rotation' };
-const ROW_ER = { id: 'cable_row_er', name: 'Cable row to ER at 90/90', increment: 2.5, perSide: true, cue: 'Light, slow · elbow ~30° forward of straight out · stop rotating before any front-of-shoulder pinch' };
-const FLY = { id: 'supine_db_fly', name: 'Supine DB fly (PT)', increment: 1, perHand: true, cue: 'Super light · slow lowering, only as wide as the shoulder stays centered · control drill, not chest training' };
-const SIDE_PLANK = { id: 'side_plank', name: 'Side plank', increment: 0, bodyweight: true, perSide: true, measure: 'time', cue: 'Straight line, hips up · on your knees if the right shoulder complains' };
-const HIP_FLEXOR = { id: 'hip_flexor_stretch', name: 'Half-kneeling hip flexor stretch', increment: 0, bodyweight: true, perSide: true, measure: 'time', cue: 'Squeeze the back-leg glute · ribs down · extra set on the left' };
-const CROSS_BODY = { id: 'cross_body_stretch', name: 'Cross-body stretch (right)', increment: 0, bodyweight: true, measure: 'time', cue: 'On your back, or shoulder blade against a wall so it can’t slide · pull the right arm across at or below shoulder height · stretch at the back of the shoulder, never a front pinch' };
+// ---------- Armor: shoulder, hips, mobility ----------
+const SIDE_ABD = { id: 'side_lying_hip_abduction', name: 'Side-lying hip abduction (posterior bias)', increment: 0, bodyweight: true, perSide: true, muscles: ['glutes'], cue: 'Leg slightly behind you, toes forward · stop before the low back or QL joins in · 2-s hold at the top · plus one extra set on the left' };
+const ROW_ER = { id: 'cable_row_er', name: 'Cable row to ER at 90/90', increment: 2.5, perSide: true, muscles: ['post_cuff'], shoulder: 'rehab', cue: 'Light, slow · elbow ~30° forward of straight out · stop rotating before any front-of-shoulder pinch' };
+const BAND_ROW_ER = { id: 'band_row_er', name: 'Band row to ER at 90/90', increment: 0, band: true, perSide: true, muscles: ['post_cuff'], shoulder: 'rehab', cue: 'Band at chest height · elbow ~30° forward of straight out · stop before any pinch' };
+// Short lever (bent elbow) is the fallback: the bent-over version made the back of the shoulder sore.
+const CUFF = { id: 'side_lying_cuff_supersets', name: 'Side-lying horizontal abduction + flexion (right)', increment: 0.5, muscles: ['post_cuff'], shoulder: 'rehab', cue: 'Side-lying, straight arm, 1 lb: horizontal abduction to the body line → flexion short of overhead · 2-s pause up, 3-s down · sore at the back next day → bend the elbow to 90° for a week' };
+const WALL_SLIDE = { id: 'foam_roller_wall_slide', name: 'Foam-roller wall slide', increment: 0, bodyweight: true, muscles: ['serratus'], shoulder: 'rehab', cue: 'Forearms on a roller against the wall · roll up while the shoulder blades wrap forward · only as high as there’s no pinch · 3 s down' };
+const HIP_FLEXOR = { id: 'hip_flexor_stretch', name: 'Half-kneeling hip flexor stretch', increment: 0, bodyweight: true, perSide: true, measure: 'time', muscles: [], cue: 'Squeeze the back-leg glute · ribs down, tailbone slightly tucked · extra set on the left' };
 
-const armor = (rowEr) => [
-  p(SUPPORTED_DEAD_BUG, 3, 5, 6, 30),
-  p(BIRD_DOG, 2, 6, 6, 30),
-  p(DOWEL_HINGE, 2, 6, 8, 30),
-  p(CUFF, 3, 8, 15, 30),
-  p(rowEr, 2, 12, 15, 30),
-  p(FLY, 2, 12, 15, 30),
+const armor = (rowEr, lateral) => [
+  p(SIDE_ABD, 2, 12, 15, 30),
+  p(rowEr, 3, 12, 15, 30),
+  p(CUFF, 2, 8, 12, 30),
+  p(WALL_SLIDE, 2, 10, 10, 30),
+  p(BIRD_DOG, 2, 6, 6, 30, { only: 'armor1' }),
+  p(COPENHAGEN, 3, 15, 30, 45, { only: 'armor2' }),
   p(SIDE_PLANK, 2, 20, 40, 30),
+  p(PARTIAL_SIT_UP, 3, 6, 8, 45, { only: 'armor1' }),
+  p(ROLL_UP, 3, 5, 5, 45, { only: 'armor2' }),
+  p(lateral, 2, 15, 20, 60, { only: 'armor2', fromWeek: 4 }),
   p(HIP_FLEXOR, 2, 30, 30, 15),
-  p(CROSS_BODY, 3, 30, 30, 15),
 ];
 
 // ---------- home: dumbbells, bands, a pull-up bar and an incline bench ----------
-const GOBLET = { id: 'goblet_squat', name: 'Goblet squat to bench', increment: 5, cue: 'Tap the bench, don\'t sit · torso tall, ribs down · stop before pelvis tucks' };
-const DB_BENCH = { id: 'db_bench_press', name: 'DB bench press', increment: 5, perHand: true, cue: 'Neutral grip · stop at chest · feet down, no big arch' };
-const DB_ROW = { id: 'db_chest_supported_row', name: 'Chest-supported incline DB row', increment: 5, perHand: true, cue: 'Chest on ~30° bench · neutral grip · no shrug' };
-const BAND_LEG_CURL = { id: 'band_leg_curl', name: 'Seated band leg curl', increment: 0, band: true, cue: 'Band anchored low in front · curl heel under the bench · slow return' };
-const BAND_LEG_EXT = { id: 'band_leg_extension', name: 'Seated band leg extension', increment: 0, band: true, perSide: true, cue: 'Band anchored behind the bench leg · squeeze at the top' };
-// Same ids as the floor glute bridge and the step-back lunge, so their history continues.
-const BRIDGE = { id: 'glut_bridge', name: 'Glute bridge', increment: 0, bodyweight: true, cue: 'Ribs down · stop with hips in line with torso, no arch · then band → DB on hips → single-leg' };
-const REVERSE_LUNGE = { id: 'step_back_lunge', name: 'Reverse lunge', increment: 5, perHand: true, perSide: true, cue: 'Right leg first · DBs at your sides · step back, torso tall · shorter step if the left hip complains' };
-const BULGARIAN = { id: 'bulgarian_split_squat', name: 'Bulgarian split squat', increment: 5, perHand: true, perSide: true, cue: 'Right leg forward first · back foot on the bench · DBs at your sides · torso tall, ribs down · stop short of any front-hip pinch' };
-const HALF_ROLL_BACK = { id: 'pilates_half_roll_back', name: 'Pilates half roll-back', increment: 0, bodyweight: true, cue: 'Sit tall, knees bent, arms forward · tuck the tailbone and roll back halfway on an exhale · pause, roll up' };
-const ASSISTED_ROLL_UP = { id: 'assisted_pilates_roll_up', name: 'Assisted Pilates roll-up', increment: 0, bodyweight: true, cue: 'Lying, knees bent · hands behind the thighs (or a band around the feet) to help · peel up one vertebra at a time, roll down slowly' };
-const BAND_ROW_ER = { id: 'band_row_er', name: 'Band row to ER at 90/90', increment: 0, band: true, perSide: true, cue: 'Band at chest height · elbow ~30° forward of straight out · stop before any pinch' };
+const GOBLET = { id: 'goblet_squat', name: 'Goblet squat to bench', increment: 5, muscles: ['quads'], rir: '2', cue: 'Tap the bench, don’t sit · torso tall, ribs down · stop before the pelvis tucks' };
+const BAND_LEG_CURL = { id: 'band_leg_curl', name: 'Seated band leg curl', increment: 0, band: true, muscles: ['hamstrings'], cue: 'Band anchored low in front · curl the heel under the bench · slow return' };
+const BAND_PULLDOWN = { id: 'band_lat_pulldown', name: 'Half-kneeling band pulldown', increment: 0, band: true, muscles: ['back'], shoulder: 'load', cue: 'Band over the pull-up bar · neutral grip · elbows to the ribs' };
+const BAND_PALLOF = { id: 'band_pallof', name: 'Band Pallof press', increment: 0, band: true, perSide: true, muscles: ['core'], cue: 'Band at chest height · ribs down · press out, 2-s hold' };
+// Same id as the floor glute bridge, so its history continues.
+const BRIDGE = { id: 'glut_bridge', name: 'Glute bridge', increment: 5, muscles: ['glutes'], rir: '2', cue: 'DB on the hips · ribs down · stop with hips in line with the torso, no arch · single-leg once 3 × 15 is easy' };
+const BAND_PUSHDOWN = { id: 'band_pushdown', name: 'Band triceps pushdown', increment: 0, band: true, muscles: ['triceps'], shoulder: 'load', cue: 'Band over the pull-up bar · elbows pinned' };
+const BAND_ABD = { id: 'band_hip_abduction', name: 'Standing band hip abduction', increment: 0, band: true, perSide: true, muscles: ['glutes'], cue: 'Band round the ankles, hand on a wall · left side first · leg slightly behind you, toes forward · no hip hike' };
 
 export const HOME_PROGRAM = {
   mon: [
-    ...primers(),
-    p(GOBLET, 3, 8, 12, 90),
-    p(DB_BENCH, 3, 8, 12, 90),
-    p(DB_ROW, 3, 8, 12, 90),
+    p(GOBLET, 3, 8, 12, 120),
+    p(SPLIT_SQUAT, 3, 8, 10, 90),
     p(BAND_LEG_CURL, 3, 12, 20, 60),
-    p(LATERAL, 3, 12, 20, 60),
-    p(STANDING_CURL, 2, 10, 15, 60),
-    p(SL_CALF, 3, 12, 20, 45),
+    p(BAND_PULLDOWN, 3, 10, 15, 75),
+    p(DB_ROW, 3, 10, 12, 90),
+    p(BAND_LATERAL, 3, 15, 20, 60),
+    p(CALF, 3, 12, 15, 45),
+    p(BAND_PALLOF, 3, 10, 10, 45),
+    p(CARRY, 3, 30, 30, 60),
   ],
   wed: [
-    p(BULGARIAN, 3, 8, 10, 90),
-    p(BRIDGE, 3, 12, 15, 60),
-    p(REVERSE_LUNGE, 2, 10, 10, 60),
-    p(HALF_ROLL_BACK, 3, 8, 8, 45),
-    p(ASSISTED_ROLL_UP, 3, 5, 5, 45),
-    p(DEAD_BUG, 2, 10, 10, 45),
+    p(BRIDGE, 3, 10, 15, 90),
+    p(KICKSTAND, 3, 8, 10, 90),
+    p(STEP_UP, 3, 8, 10, 75),
+    p(PUSH_UP, 3, 10, 15, 75),
+    p(FLOOR_PRESS, 3, 10, 12, 90),
+    p(DB_ROW, 2, 12, 12, 75),
+    p(BAND_PUSHDOWN, 2, 12, 20, 60),
+    p(COPENHAGEN, 3, 15, 30, 45),
+    p(DEAD_BUG, 3, 8, 8, 45),
   ],
   fri: [
-    ...primers(),
-    p(SPLIT_SQUAT, 3, 8, 12, 90),
-    p(DB_BENCH, 3, 10, 15, 90),
-    p(DB_ROW, 3, 10, 15, 90),
-    p(BAND_LEG_EXT, 2, 15, 25, 60),
+    p(GOBLET, 3, 12, 15, 90),
     p(BAND_LEG_CURL, 2, 12, 20, 60),
-    p(LATERAL, 3, 12, 20, 60),
-    p(STANDING_CURL, 2, 10, 15, 60),
-    p(SL_CALF, 3, 12, 20, 45),
+    p(BAND_ABD, 2, 12, 15, 45),
+    p(BAND_PULLDOWN, 3, 12, 15, 75),
+    p(PUSH_UP, 3, 10, 15, 75),
+    p(BAND_LATERAL, 3, 15, 20, 60),
+    p(CURL, 3, 10, 15, 60),
+    p(CALF, 3, 12, 15, 45),
+    p(REVERSE_CRUNCH, 3, 8, 12, 45),
   ],
-  armor: armor(BAND_ROW_ER),
+  armor: armor(BAND_ROW_ER, BAND_LATERAL),
 };
 
 export const SEED_PROGRAM = {
-  name: 'Straight sets: hips, shoulder, muscle (Nov 2026)',
+  name: 'Phase 1: Calm & capacity (Nov 2026)',
+  plan: 'phase1-2026-11',
+  dayNames: { mon: 'Strength A', wed: 'Strength B', fri: 'Strength C', armor: 'Armor' },
   mon: [
-    p(LEG_PRESS, 3, 10, 12, 120),
-    p(LEG_EXT, 3, 12, 12, 60),
-    p(LEG_CURL, 3, 12, 12, 60),
-    p(SL_CALF, 3, 15, 15, 45),
-    p(REVERSE_CRUNCH, 3, 10, 10, 45),
-    p(DEAD_BUG, 2, 10, 10, 45),
-    p(HOLLOW_HOLD, 2, 20, 20, 45),
+    p(LEG_PRESS, 3, 8, 12, 150),
+    p(SPLIT_SQUAT, 3, 8, 10, 90),
+    p(LEG_CURL, 3, 10, 12, 75),
+    p(PULLDOWN, 3, 10, 12, 90),
+    p(DB_ROW, 3, 10, 12, 90),
+    p(CABLE_LATERAL, 3, 15, 20, 60),
+    p(CALF, 3, 12, 15, 45),
+    p(PALLOF, 3, 10, 10, 45),
+    p(CARRY, 3, 30, 30, 60),
   ],
   wed: [
-    ...primers(),
+    p(HIP_THRUST, 3, 8, 12, 120),
     p(KICKSTAND, 3, 8, 10, 90),
-    p(LEG_PRESS, 3, 10, 15, 120),
-    p(LAT_PD, 3, 10, 12, 90),
-    p(PUSH_UP_PLUS, 3, 10, 15, 60),
-    p(PALLOF, 3, 10, 10, 60),
-    p(HAMMER, 2, 10, 12, 60),
+    p(STEP_UP, 3, 8, 10, 75),
+    p(PUSH_UP, 3, 10, 15, 75),
+    p(FLOOR_PRESS, 3, 10, 12, 90),
+    p(CABLE_ROW, 2, 12, 12, 75),
+    p(PUSHDOWN, 2, 12, 15, 60),
+    p(COPENHAGEN, 3, 15, 30, 45),
+    p(DEAD_BUG, 3, 8, 8, 45),
   ],
   fri: [
-    p(LEG_PRESS, 3, 12, 12, 120),
-    p(LEG_EXT, 2, 12, 12, 60),
-    p(LEG_CURL, 3, 12, 12, 60),
-    p(CRUNCH, 3, 12, 12, 45),
-    p(PARTIAL_SIT_UP, 3, 6, 8, 45),
-    p(HOLLOW_HOLD, 2, 20, 20, 45),
+    p(LEG_PRESS, 3, 12, 15, 120),
+    p(LEG_CURL, 2, 12, 15, 60),
+    p(CABLE_ABD, 2, 12, 15, 45),
+    p(PULLDOWN, 3, 12, 15, 75),
+    p(PUSH_UP, 3, 10, 15, 75),
+    p(CABLE_LATERAL, 3, 15, 20, 60),
+    p(CURL, 3, 10, 15, 60),
+    p(CALF, 3, 12, 15, 45),
+    p(REVERSE_CRUNCH, 3, 8, 12, 45),
   ],
-  armor: armor(ROW_ER),
+  armor: armor(ROW_ER, CABLE_LATERAL),
   home: HOME_PROGRAM,
 };
 
 // Shown at the top of a session and in the program editor: a title and its
-// bullets. Cues live on the exercises.
-const WARMUP = { title: 'Warm-up, about 10 min', items: [
-  'Easy bike or brisk walk: 3–5 min',
-  'Left side-lying core: hip ER and abduction ×8–10',
+// bullets. Cues live on the exercises; the plan week shows above these.
+const WARMUP = { title: 'Warm-up, about 8 min', items: [
+  'Bike 4 min, easy (or a brisk walk at home)',
+  '90-90 breathing, feet on the wall: 5 slow exhales',
+  'Left side-lying hip abduction + ER ×10',
   'Quadruped rock-back ×8',
-  '90/90 hip switches ×6/side',
-  'Bird dog ×5/side',
+  'Dowel hinge ×6/side, right first',
+  'One light ramp-up set before each of the first two lifts',
 ] };
 export const DAY_NOTES = {
   mon: [WARMUP],
   wed: [WARMUP],
   fri: [WARMUP],
-  armor: [{ title: 'Opener, about 5 min', items: [
-    '90-90 breathing, feet on the wall: 5 exhales ×2',
-    'Left side-lying core: hip ER and abduction ×8–10',
-    'Adductor rock-back ×8/side',
-    '90/90 hip switches ×6/side',
-  ] }],
+  armor: [
+    { title: 'Opener, about 5 min', items: [
+      '90-90 breathing, feet on the wall: 5 exhales ×2',
+      'Adductor rock-back ×8/side',
+      '90/90 hip switches ×6/side',
+    ] },
+    { title: 'Afterwards', items: [
+      'Zone 2 bike for this week’s minutes: full sentences, RPE 3–4, heart rate ≤ ~135',
+      'Log the minutes on the home screen (Today)',
+    ] },
+  ],
 };
 
 export const DEFAULT_SETTINGS = {
@@ -215,4 +209,7 @@ export const DEFAULT_SETTINGS = {
   lastBackupAt: null,
   location: 'gym',
   savedPrograms: [],
+  planStart: {}, // planId → local Monday 00:00 of week 1
+  planTests: {}, // planId → { testId: true }
+  flare: null, // { startedAt } while the flare protocol runs
 };

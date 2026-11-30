@@ -2,11 +2,12 @@
 import { isFinished, performedSets, locationOf, DAYS, isDayProgram } from './logic.js';
 
 export const EXPORT_FORMAT = 'ab-gym-tracker';
-// v3: Mon/Wed/Fri/Armor program, no `cut`. v2 files (A/B program, `cut`) and
-// v1 files still import; their `cut` is ignored and an A/B program isn't applied.
-export const EXPORT_VERSION = 3;
+// v4: adds `daily` (the plan's daily log, by date). v3: Mon/Wed/Fri/Armor
+// program, no `cut`. v3, v2 (A/B program, `cut`) and v1 files still import;
+// their `cut` is ignored and an A/B program isn't applied.
+export const EXPORT_VERSION = 4;
 
-export function buildExport({ program, settings, sessions }, now = Date.now()) {
+export function buildExport({ program, settings, sessions, daily = {} }, now = Date.now()) {
   return {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
@@ -14,7 +15,27 @@ export function buildExport({ program, settings, sessions }, now = Date.now()) {
     program,
     settings,
     sessions,
+    daily,
   };
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Merge two daily logs by date. A day on one side only is taken as is; a day
+ * on both keeps mine and fills fields mine doesn't have from theirs.
+ * Returns { daily, added } where added counts days new to mine or filled in.
+ */
+export function mergeDaily(mine, theirs) {
+  const out = { ...(mine || {}) };
+  let added = 0;
+  for (const [k, d] of Object.entries(theirs || {})) {
+    if (!DATE_KEY.test(k) || !d || typeof d !== 'object') continue;
+    const merged = { ...d, ...(out[k] || {}) };
+    if (JSON.stringify(merged) !== JSON.stringify(out[k])) added++;
+    out[k] = merged;
+  }
+  return { daily: out, added };
 }
 
 const SESSION_DAYS = new Set(['A', 'B', ...DAYS]);
@@ -48,6 +69,7 @@ export function parseImport(text) {
   const bad = data.sessions.filter((s) => !validSession(s));
   if (bad.length) throw new Error(`Backup contains ${bad.length} malformed session(s).`);
   if (data.program != null && !validProgram(data.program)) throw new Error('Backup program is malformed.');
+  if (data.daily != null && (typeof data.daily !== 'object' || Array.isArray(data.daily))) throw new Error('Backup daily log is malformed.');
   return data;
 }
 

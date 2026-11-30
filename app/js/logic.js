@@ -35,9 +35,11 @@ const SCHEDULE = { 1: 'mon', 2: 'armor', 3: 'wed', 4: 'armor', 5: 'fri' };
 // band | notch), perSide, measure ('time' = seconds, 'distance' = meters,
 // absent = reps), plus the per-day prescription in SLOT_KEYS. `group` pairs
 // exercises: the same letter on one day means alternate their sets (A1, A2).
+// `only` ('armor1' | 'armor2') and `fromWeek` let the training plan (plan.js)
+// pick which exercises a session gets.
 
 export const SLOTS = ['gym', 'home'].flatMap((loc) => DAYS.map((day) => [loc, day]));
-export const SLOT_KEYS = ['sets', 'repMin', 'repMax', 'restSec', 'group'];
+export const SLOT_KEYS = ['sets', 'repMin', 'repMax', 'restSec', 'group', 'only', 'fromWeek'];
 export const locationOf = (session) => (session?.location === 'home' ? 'home' : 'gym');
 export const slotName = (day, location) => `${location === 'home' ? 'Home' : 'Gym'} ${dayLabel(day)}`;
 /** A program in the current day layout (older backups use A/B). */
@@ -258,25 +260,29 @@ export function topWeight(sets) {
  * there is no history or the exercise is reps-only (bodyweight/band). For a
  * band exercise, `increase` means "move to a stronger band". `hitTop` is the
  * rule alone, for loads without an increment (notch, bodyweight).
- * opts.day prefers history from that day (see lastFor).
+ * opts.day prefers history from that day (see lastFor). opts.hold(exercise)
+ * may return a reason to keep the weight (the plan's shoulder rule); then
+ * `increase` is false and `held` carries the reason.
  */
 export function suggestWeight(exercise, sessions, opts = {}) {
   const units = opts.units || 'lb';
   const last = lastFor(exercise.id, sessions, { ...opts, units, skipDeload: true });
-  if (!last) return { weight: null, increase: false, hitTop: false, lastWeight: null, last };
+  if (!last) return { weight: null, increase: false, hitTop: false, lastWeight: null, last, held: null };
   const hitTop =
     last.sets.length >= exercise.sets && last.sets.every((s) => s.reps >= exercise.repMax);
+  const held = (hitTop && opts.hold?.(exercise)) || null;
   // Bands: no weight, but flag "use a stronger band" on the same rule.
-  if (repsOnly(exercise)) return { weight: null, increase: hitTop && !!exercise.band, hitTop, lastWeight: null, last };
+  if (repsOnly(exercise)) return { weight: null, increase: hitTop && !held && !!exercise.band, hitTop, lastWeight: null, last, held };
   const lastWeight = topWeight(last.sets);
-  if (lastWeight == null) return { weight: null, increase: false, hitTop, lastWeight: null, last };
-  const increase = hitTop && exercise.increment > 0;
+  if (lastWeight == null) return { weight: null, increase: false, hitTop, lastWeight: null, last, held };
+  const increase = hitTop && !held && exercise.increment > 0;
   return {
     weight: clean(increase ? lastWeight + exercise.increment : lastWeight),
     increase,
     hitTop,
     lastWeight,
     last,
+    held,
   };
 }
 
@@ -295,15 +301,16 @@ export function prefillWeights(exercise, sessions, nSets, opts = {}) {
   });
 }
 
+/** Sets for a session: one less in a deload, except `fixedSets` (e.g. right, right, left). */
 export function targetSets(exercise, deload) {
-  return deload ? Math.max(1, exercise.sets - 1) : exercise.sets;
+  return deload && !exercise.fixedSets ? Math.max(1, exercise.sets - 1) : exercise.sets;
 }
 
 /** A session entry for one exercise, weights prefilled from history. */
 export function makeEntry(ex, sessions, opts = {}) {
   const units = opts.units || 'lb';
   const n = targetSets(ex, !!opts.deload);
-  const weights = prefillWeights(ex, sessions, n, { units, day: opts.day });
+  const weights = prefillWeights(ex, sessions, n, { units, day: opts.day, hold: opts.hold });
   return {
     exerciseId: ex.id,
     name: ex.name,
@@ -313,7 +320,12 @@ export function makeEntry(ex, sessions, opts = {}) {
   };
 }
 
-/** Build a new in-progress session from the program, prefilled from history. */
+/**
+ * Build a new in-progress session from the program, prefilled from history.
+ * opts.list replaces the day's program list (the plan's version of it);
+ * opts.plan is stored on the session ({ id, week, variant, flare });
+ * opts.hold is passed to suggestWeight.
+ */
 export function newSession(day, program, sessions, opts = {}) {
   const now = opts.now ?? Date.now();
   const units = opts.units || 'lb';
@@ -327,7 +339,8 @@ export function newSession(day, program, sessions, opts = {}) {
     finishedAt: null,
     deload,
     unit: units,
-    entries: programList(program, day, location).map((ex) => makeEntry(ex, sessions, { units, deload, day })),
+    entries: (opts.list || programList(program, day, location)).map((ex) => makeEntry(ex, sessions, { units, deload, day, hold: opts.hold })),
+    ...(opts.plan ? { plan: opts.plan } : {}),
   };
 }
 

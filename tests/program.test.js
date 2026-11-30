@@ -1,30 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, nextUp, newSession,
-  addSavedProgram, programFromSaved, notesFor,
+  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, newSession, notesFor,
+  updateEverywhere,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
-import { straightSetsUpdate, fullBodyUpdate, lowerBodyAbsUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
-import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES } from '../app/js/seed.js';
-import { PAIRED_PROGRAM, PAIRED_NOTES } from '../app/js/programs/paired-2026-10.js';
+import { phase1Update, fullBodyUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
+import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES, DEFAULT_SETTINGS } from '../app/js/seed.js';
+import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from '../app/js/programs/straight-sets-2026-11.js';
+import { PHASE1, PHASE1_ID, MUSCLE_LABELS, planWeek, prescribe, volumePlanned, planFor } from '../app/js/plan.js';
 
-const find = (day, id, loc = 'gym') => programList(SEED_PROGRAM, day, loc).find((x) => x.id === id);
 const ids = (day, loc = 'gym') => programList(SEED_PROGRAM, day, loc).map((x) => x.id);
 const identity = (ex) => Object.fromEntries(Object.entries(ex).filter(([k]) => !SLOT_KEYS.includes(k)));
-const PRIMERS = ['sleeper_stretch', 'side_lying_cuff_supersets', 'copenhagen_plank', 'dowel_kickstand_hinge'];
+const weekN = (n) => planWeek(PHASE1, PHASE1.defaultStart, PHASE1.defaultStart + (n - 1) * 7 * 864e5 + 864e5);
 
 // ---------- seed ----------
-test('seed: every day is well formed, in straight sets', () => {
+test('seed: Phase 1, every day well formed, straight sets, tagged for the plan', () => {
   assert.ok(isDayProgram(SEED_PROGRAM) && isDayProgram(SEED_PROGRAM.home));
+  assert.equal(SEED_PROGRAM.plan, PHASE1_ID);
+  assert.equal(planFor(SEED_PROGRAM), PHASE1);
+  assert.deepEqual(Object.keys(SEED_PROGRAM.dayNames), DAYS);
   for (const [loc, day] of SLOTS) {
     const list = programList(SEED_PROGRAM, day, loc);
-    assert.ok(list.length >= 6, `${loc} ${day}`);
+    assert.ok(list.length >= 9, `${loc} ${day}`);
     assert.equal(new Set(list.map((x) => x.id)).size, list.length, `${loc} ${day} ids unique`);
     for (const ex of list) {
       assert.ok(ex.id && ex.name && ex.sets >= 1 && ex.repMin <= ex.repMax && ex.restSec > 0, ex.id);
       assert.equal('group' in ex, false, `${loc} ${day} ${ex.id}: no pairs`);
+      assert.ok(Array.isArray(ex.muscles), `${ex.id}: muscles`);
+      for (const m of ex.muscles) assert.ok(m in MUSCLE_LABELS, `${ex.id}: ${m}`);
+      assert.ok(ex.shoulder == null || ['rehab', 'load'].includes(ex.shoulder), ex.id);
       if (noIncrement(ex)) assert.equal(ex.increment, 0, ex.id);
+      if (day !== 'armor') assert.equal(ex.only, undefined, `${loc} ${day} ${ex.id}: variants are for Armor`);
     }
   }
 });
@@ -35,166 +42,136 @@ test('seed: a shared id is the same exercise everywhere; only the prescription d
     if (byId.has(ex.id)) assert.deepEqual(identity(ex), identity(byId.get(ex.id)), `shared ${ex.id} differs`);
     byId.set(ex.id, ex);
   }
-  // Monday's leg press is the heavier one
-  assert.ok(find('mon', 'leg_press').repMin < find('fri', 'leg_press').repMin);
+  const lp = (day) => programList(SEED_PROGRAM, day).find((x) => x.id === 'leg_press');
+  assert.ok(lp('mon').repMin < lp('fri').repMin, 'Monday’s leg press is the heavier one');
 });
 
-// The lower-body + abs days have no primers.
-const ABS_DAY = (loc, day) => (loc === 'gym' ? day === 'mon' || day === 'fri' : day === 'wed');
-
-test('seed: shoulder then hip primers open the other lifting days; Copenhagens before the legs, not on Armor', () => {
-  for (const [loc, day] of SLOTS) {
-    const list = programList(SEED_PROGRAM, day, loc);
-    if (ABS_DAY(loc, day)) {
-      for (const id of PRIMERS) assert.ok(!list.some((x) => x.id === id), `${loc} ${day}: no ${id}`);
-      continue;
-    }
-    assert.ok(list.some((x) => x.id === 'dowel_kickstand_hinge'), `${loc} ${day}: hinge practice`);
-    if (day === 'armor') {
-      assert.ok(!list.some((x) => x.id === 'copenhagen_plank'), `${loc} armor`);
-      const cuff = list.find((x) => x.id === 'side_lying_cuff_supersets');
-      assert.deepEqual([cuff.sets, cuff.repMin, cuff.repMax], [3, 8, 15], `${loc} armor: the hard dose`);
-      assert.equal(list.at(-1).id, 'cross_body_stretch');
-      continue;
-    }
-    assert.deepEqual(list.slice(0, 4).map((x) => x.id), PRIMERS, `${loc} ${day}`);
-    const [sleeper, cuff, cph] = list;
-    assert.deepEqual([sleeper.sets, sleeper.repMax], [3, 30], `${loc} ${day} sleeper`);
-    assert.deepEqual([cuff.sets, cuff.repMin, cuff.repMax], [2, 8, 10], `${loc} ${day}: an easy primer`);
-    assert.equal(cph.sets, 3, `${loc} ${day}: right, right, left`);
+test('seed: the days as planned', () => {
+  assert.deepEqual(ids('mon'), ['leg_press', 'split_squat', 'leg_curl', 'lat_pull_down', 'db_chest_supported_row', 'cable_lateral_raise', 'single_leg_calf_raise', 'pallof', 'suitcase_carry']);
+  assert.deepEqual(ids('wed'), ['hip_thrust', 'kickstand_rdl', 'step_up', 'push_up', 'db_floor_press', 'seated_cable_row', 'tri_pushdown', 'copenhagen_plank', 'dead_bug']);
+  assert.deepEqual(ids('fri'), ['leg_press', 'leg_curl', 'cable_hip_abduction', 'lat_pull_down', 'push_up', 'cable_lateral_raise', 'standing_bicep_curl', 'single_leg_calf_raise', 'reverse_crunch']);
+  // Home mirrors the gym's patterns, exercise for exercise
+  for (const day of LIFT_DAYS) assert.equal(ids(day, 'home').length, ids(day).length, day);
+  // Armor: the same at home but for the row to ER and the lateral raise; 90/90 ER is cleared
+  const swapHome = { cable_row_er: 'band_row_er', cable_lateral_raise: 'band_lateral_raise' };
+  assert.deepEqual(ids('armor').map((id) => swapHome[id] || id), ids('armor', 'home'));
+  assert.ok(ids('armor').includes('cable_row_er'));
+  // Lateral raises: to 60–70°, rehab rule
+  for (const id of ['cable_lateral_raise', 'band_lateral_raise']) {
+    const ex = allProgramExercises(SEED_PROGRAM).find((x) => x.id === id);
+    assert.match(ex.name, /60–70°/);
+    assert.equal(ex.shoulder, 'rehab');
   }
-  assert.match(find('wed', 'copenhagen_plank').cue, /Sets 1–2 right/);
-  for (const id of ['kickstand_rdl', 'split_squat', 'dowel_kickstand_hinge']) {
+  // Copenhagens: right, right, left, never cut
+  const cph = allProgramExercises(SEED_PROGRAM).find((x) => x.id === 'copenhagen_plank');
+  assert.equal(cph.fixedSets, true);
+  assert.match(cph.cue, /Sets 1–2 right/);
+  // flexion work is never first thing in the morning
+  for (const id of ['reverse_crunch', 'partial_sit_up', 'assisted_pilates_roll_up']) {
+    assert.match(allProgramExercises(SEED_PROGRAM).find((x) => x.id === id).cue, /first hour after waking/, id);
+  }
+  // single-leg work starts on the right
+  for (const id of ['kickstand_rdl', 'split_squat', 'step_up']) {
     assert.match(allProgramExercises(SEED_PROGRAM).find((x) => x.id === id).cue, /^Right (side|leg)/, id);
   }
-  const noRowEr = (list) => list.filter((x) => !x.id.endsWith('row_er'));
-  assert.deepEqual(noRowEr(SEED_PROGRAM.armor), noRowEr(HOME_PROGRAM.armor), 'Armor is the same at home but for the row to ER');
 });
 
-test('seed: the lifting days as planned', () => {
-  // lower body + abs
-  assert.deepEqual(ids('mon'), ['leg_press', 'leg_ext', 'leg_curl', 'single_leg_calf_raise', 'reverse_crunch', 'dead_bug', 'bent_knee_hollow_hold']);
-  assert.deepEqual(ids('fri'), ['leg_press', 'leg_ext', 'leg_curl', 'controlled_crunch', 'partial_sit_up', 'bent_knee_hollow_hold']);
-  assert.deepEqual(ids('wed', 'home'), ['bulgarian_split_squat', 'glut_bridge', 'step_back_lunge', 'pilates_half_roll_back', 'assisted_pilates_roll_up', 'dead_bug']);
-  // unchanged
-  assert.deepEqual(ids('mon', 'home').slice(4), ['goblet_squat', 'db_bench_press', 'db_chest_supported_row', 'band_leg_curl', 'db_lateral_raise', 'standing_bicep_curl', 'single_leg_calf_raise']);
-  assert.deepEqual(ids('wed').slice(4), ['kickstand_rdl', 'leg_press', 'lat_pull_down', 'push_up', 'pallof', 'hammer_curl']);
-  assert.deepEqual(ids('fri', 'home').slice(4), ['split_squat', 'db_bench_press', 'db_chest_supported_row', 'band_leg_extension', 'band_leg_curl', 'db_lateral_raise', 'standing_bicep_curl', 'single_leg_calf_raise']);
-  const rx = (day, id, loc = 'gym') => { const x = find(day, id, loc); return [x.sets, x.repMin, x.repMax]; };
-  assert.deepEqual(rx('mon', 'leg_press'), [3, 10, 12]);
-  assert.deepEqual(rx('mon', 'single_leg_calf_raise'), [3, 15, 15]);
-  assert.deepEqual(rx('mon', 'dead_bug'), [2, 10, 10]);
-  assert.deepEqual(rx('wed', 'bulgarian_split_squat', 'home'), [3, 8, 10]);
-  assert.deepEqual(rx('wed', 'assisted_pilates_roll_up', 'home'), [3, 5, 5]);
-  assert.deepEqual(rx('fri', 'leg_ext'), [2, 12, 12]);
-  assert.deepEqual(rx('fri', 'partial_sit_up'), [3, 6, 8]);
-  for (const day of ['mon', 'fri']) {
-    const hold = find(day, 'bent_knee_hollow_hold');
-    assert.deepEqual([hold.sets, hold.repMax, hold.measure], [2, 20, 'time'], day);
-  }
-  for (const [day, id] of [['mon', 'dead_bug'], ['wed', 'bulgarian_split_squat'], ['wed', 'step_back_lunge']]) {
-    assert.ok(programList(SEED_PROGRAM, day, day === 'mon' ? 'gym' : 'home').find((x) => x.id === id).perSide, id);
-  }
-  const out = ['tri_pushdown', 'cable_tri_ext', 'band_pushdown', 'suitcase_carry', 'body_saw', 'reverse_pec_deck',
-    'band_pull_apart', 'landmine_press', 'single_arm_pulldown', 'preacher_machine', 'concentration_curl', 'leg_press_calf_raise',
-    'seated_calf_raise', 'seated_db_calf_raise', 'incline_db_press'];
-  for (const id of out) assert.ok(!allProgramExercises(SEED_PROGRAM).some((x) => x.id === id), id);
-  assert.deepEqual([find('wed', 'push_up').name, find('wed', 'push_up').notch], ['Incline push-up plus', true]);
+test('seed: Armor 1 and Armor 2, the third lateral-raise day from week 4', () => {
+  const armor = (variant, n) => prescribe(SEED_PROGRAM.armor, { day: 'armor', n, info: weekN(n).info, variant }).map((x) => x.id);
+  const a1 = armor('armor1', 2);
+  const a2 = armor('armor2', 2);
+  for (const id of ['bird_dog', 'partial_sit_up']) assert.ok(a1.includes(id) && !a2.includes(id), id);
+  for (const id of ['copenhagen_plank', 'assisted_pilates_roll_up']) assert.ok(a2.includes(id) && !a1.includes(id), id);
+  assert.ok(!a2.includes('cable_lateral_raise'), 'not before week 4');
+  assert.ok(armor('armor2', 4).includes('cable_lateral_raise'));
+  assert.ok(!armor('armor1', 4).includes('cable_lateral_raise'));
 });
 
-test('seed: notes are a short warm-up list', () => {
+test('seed: weekly sets per muscle group land in the Phase 1 targets at full sets', () => {
+  for (const loc of ['gym', 'home']) {
+    for (const n of [2, 3, 4, 5]) {
+      const v = volumePlanned(SEED_PROGRAM, loc, weekN(n));
+      for (const [m, [lo, hi]] of Object.entries(PHASE1.volume)) {
+        assert.ok((v[m] || 0) >= lo && (v[m] || 0) <= hi, `${loc} week ${n} ${m}: ${v[m]} not in ${lo}–${hi}`);
+      }
+    }
+  }
+  // week 1 is lighter (2 sets), week 6 lighter still (deload), Copenhagens whole in both
+  const sum = (v) => Object.values(v).reduce((a, b) => a + b, 0);
+  const [w1, w2, w6] = [1, 2, 6].map((n) => volumePlanned(SEED_PROGRAM, 'gym', weekN(n)));
+  assert.ok(sum(w1) < sum(w2) && sum(w6) < sum(w2));
+  assert.equal(w1.adductors, 6);
+  assert.equal(w6.adductors, 6);
+});
+
+test('seed: notes are a short warm-up list (Armor adds the bike)', () => {
   for (const day of DAYS) {
-    const [note, ...rest] = DAY_NOTES[day];
-    assert.equal(rest.length, 0, day);
+    const [note] = DAY_NOTES[day];
     assert.match(note.title, /^(Warm-up|Opener), about \d+ min$/, day);
-    assert.ok(note.items.length >= 4, day);
+    assert.ok(note.items.length >= 3, day);
   }
-  for (const day of LIFT_DAYS) assert.ok(DAY_NOTES[day][0].items.some((x) => /side-lying core/.test(x)), day);
-  assert.ok(DAY_NOTES.armor[0].items.some((x) => /90-90 breathing/.test(x)));
+  assert.ok(DAY_NOTES.armor[1].items.some((x) => /Zone 2 bike/.test(x)));
+  assert.equal(notesFor(SEED_PROGRAM, 'mon', DAY_NOTES), DAY_NOTES.mon);
+  assert.deepEqual(DEFAULT_SETTINGS.planStart, {});
+  assert.equal(DEFAULT_SETTINGS.flare, null);
 });
 
-test('newSession: straight sets, and the rest timer moves on once an exercise is done', () => {
-  const s = newSession('wed', SEED_PROGRAM, [], { location: 'home' });
-  assert.deepEqual(s.entries.map((e) => e.exerciseId), HOME_PROGRAM.wed.map((x) => x.id));
-  assert.ok(s.entries.every((e) => !e.target.group));
-  const e = (done) => ({ target: {}, sets: done.map((d) => ({ done: d })) });
-  const entries = [e([true, false]), e([true, true]), e([true]), e([false])];
-  assert.equal(nextUp(entries, 0), null, 'sets left: same exercise');
-  assert.equal(nextUp(entries, 1), 3, 'done: the next one with sets left');
-  entries[3].sets[0].done = true;
-  assert.equal(nextUp(entries, 3), null, 'all done');
+test('newSession: a plan-adjusted list and the plan stamp', () => {
+  const list = prescribe(SEED_PROGRAM.mon, { day: 'mon', n: 1, info: weekN(1).info });
+  const s = newSession('mon', SEED_PROGRAM, [], { list, plan: { id: PHASE1_ID, week: 1 } });
+  assert.deepEqual(s.plan, { id: PHASE1_ID, week: 1 });
+  assert.ok(s.entries.every((e) => e.sets.length <= 2));
+  assert.equal(newSession('mon', SEED_PROGRAM, []).entries[0].sets.length, 3, 'without a list: the program');
+  assert.equal('plan' in newSession('mon', SEED_PROGRAM, []), false);
+  const deload = newSession('wed', SEED_PROGRAM, [], { deload: true });
+  assert.equal(deload.entries.find((e) => e.exerciseId === 'copenhagen_plank').sets.length, 3, 'fixedSets survive a deload');
+  assert.equal(deload.entries.find((e) => e.exerciseId === 'hip_thrust').sets.length, 2);
 });
 
-// ---------- straight-sets update ----------
-test('straight-sets update replaces the paired program, gym and home, in the program unit', () => {
-  const paired = { ...structuredClone(PAIRED_PROGRAM), unit: 'lb' };
-  const { program, changes } = straightSetsUpdate(paired);
+test('program editor: editing an exercise elsewhere keeps the slot’s plan fields', () => {
+  const lat = SEED_PROGRAM.armor.find((x) => x.id === 'cable_lateral_raise');
+  const p = updateEverywhere(SEED_PROGRAM, 'cable_lateral_raise', { ...SEED_PROGRAM.mon.find((x) => x.id === 'cable_lateral_raise'), cue: 'mine' }, ['gym', 'mon']);
+  const after = p.armor.find((x) => x.id === 'cable_lateral_raise');
+  assert.deepEqual([after.only, after.fromWeek, after.sets, after.cue], [lat.only, lat.fromWeek, lat.sets, 'mine']);
+});
+
+// ---------- Phase 1 update ----------
+test('Phase 1 update replaces the straight-sets program, gym and home, in the program unit', () => {
+  const old = { ...structuredClone(STRAIGHT_PROGRAM), unit: 'lb' };
+  const { program, changes } = phase1Update(old);
   assert.ok(changes.length >= 6);
   assert.ok(changes.some((c) => /Saved programs/.test(c)));
+  assert.ok(changes.some((c) => /check-in/.test(c)));
   assert.ok(programsEqual(program, SEED_PROGRAM));
-  assert.deepEqual([program.name, program.unit], [SEED_PROGRAM.name, 'lb']);
-  assert.ok(programsEqual(paired, PAIRED_PROGRAM), 'input not mutated');
+  assert.deepEqual([program.name, program.plan, program.unit], [SEED_PROGRAM.name, PHASE1_ID, 'lb']);
+  assert.ok(programsEqual(old, STRAIGHT_PROGRAM), 'input not mutated');
   program.mon[0].sets = 99;
   assert.notEqual(SEED_PROGRAM.mon[0].sets, 99, 'seed not shared');
-  const kg = straightSetsUpdate({ ...paired, unit: 'kg' }).program;
+  const kg = phase1Update({ ...old, unit: 'kg' }).program;
   assert.deepEqual([kg.unit, kg.mon.find((x) => x.id === 'leg_press').increment], ['kg', 5]);
-  // idempotent, and a no-op on the seed
-  assert.deepEqual(straightSetsUpdate(straightSetsUpdate(paired).program).changes, []);
-  assert.deepEqual(straightSetsUpdate({ ...SEED_PROGRAM, unit: 'lb' }).changes, []);
-  // it saves what it replaces, with those notes, and offers Undo
-  const u = PROGRAM_UPDATES.find((x) => x.id === 'straight-sets-2026-11');
-  assert.equal(u.apply, straightSetsUpdate);
+  assert.deepEqual(phase1Update(phase1Update(old).program).changes, [], 'idempotent');
+  assert.deepEqual(phase1Update({ ...SEED_PROGRAM, unit: 'lb' }).changes, [], 'no-op on the seed');
+  const u = PROGRAM_UPDATES.find((x) => x.id === 'phase1-2026-11');
+  assert.equal(u, PROGRAM_UPDATES.at(-1));
+  assert.equal(u.apply, phase1Update);
   assert.notEqual(u.undo, false);
-  assert.deepEqual([u.archive.name, u.archive.notes], ['Full body, paired (Oct 2026)', PAIRED_NOTES]);
-});
-
-// ---------- lower body + abs update ----------
-test('lower-body + abs update rebuilds Mon/Fri gym and Wed home only, keeping my exercises', () => {
-  // the program as the straight-sets update shipped it, with my own leg curl
-  const old = { ...structuredClone(SEED_PROGRAM), unit: 'kg' };
-  const homeMon = programList(SEED_PROGRAM, 'mon', 'home');
-  old.mon = [...homeMon.slice(0, 4), { ...find('mon', 'leg_curl'), name: 'My leg curl', cue: 'mine' }, find('mon', 'single_leg_calf_raise')];
-  old.fri = homeMon;
-  old.home.wed = programList(SEED_PROGRAM, 'wed');
-  const { program, changes } = lowerBodyAbsUpdate(old);
-  assert.equal(changes.length, 4);
-  for (const [loc, day] of [['gym', 'mon'], ['gym', 'fri'], ['home', 'wed']]) {
-    assert.deepEqual(programList(program, day, loc).map((x) => x.id), ids(day, loc), `${loc} ${day}`);
-  }
-  for (const [loc, day] of SLOTS.filter(([l, d]) => !(l === 'gym' && d !== 'wed') && !(l === 'home' && d === 'wed'))) {
-    assert.deepEqual(programList(program, day, loc), programList(old, day, loc), `${loc} ${day} untouched`);
-  }
-  const curl = program.mon.find((x) => x.id === 'leg_curl');
-  assert.deepEqual([curl.name, curl.cue, curl.sets, curl.repMin], ['My leg curl', 'mine', 3, 12]);
-  assert.equal(program.home.wed.find((x) => x.id === 'bulgarian_split_squat').increment, 2.5, 'new exercises in kg');
-  assert.deepEqual(lowerBodyAbsUpdate(program).changes, [], 'idempotent');
-  assert.deepEqual(lowerBodyAbsUpdate({ ...SEED_PROGRAM, unit: 'lb' }).changes, [], 'no-op on the seed');
-  assert.notEqual(PROGRAM_UPDATES.at(-1).undo, false);
+  assert.deepEqual([u.archive.name, u.archive.notes], ['Straight sets: hips, shoulder, muscle (Nov 2026)', STRAIGHT_NOTES]);
 });
 
 test('every update in order takes an A/B program to the current seed', () => {
   const ab = { unit: 'lb', A: [{ id: 'leg_press', name: 'Leg press' }], B: [], home: { A: [], B: [] } };
-  assert.ok(programsEqual(fullBodyUpdate(ab).program, PAIRED_PROGRAM));
+  assert.ok(isDayProgram(fullBodyUpdate(ab).program));
   const r = PROGRAM_UPDATES.reduce((p, u) => u.apply(p).program, ab);
   assert.ok(programsEqual(r, SEED_PROGRAM));
+  assert.equal(r.plan, PHASE1_ID);
 });
 
-// ---------- saved programs ----------
-test('saved programs: add once by id, restore in the current unit with its own name and notes', () => {
-  const entry = { id: 'x', name: 'Full body, paired (Oct 2026)', savedAt: 1, program: { ...structuredClone(PAIRED_PROGRAM), unit: 'lb' }, notes: PAIRED_NOTES };
-  const one = addSavedProgram(undefined, entry);
-  assert.deepEqual(one, [entry]);
-  assert.equal(addSavedProgram(one, { ...entry, name: 'again' }), one, 'same id: unchanged');
-  assert.deepEqual(addSavedProgram(one, { ...entry, id: 'y' }).map((x) => x.id), ['y', 'x'], 'newest first');
-
-  const kg = programFromSaved(entry, 'kg');
-  assert.deepEqual([kg.unit, kg.name, kg.notes], ['kg', entry.name, PAIRED_NOTES]);
-  assert.equal(kg.mon.find((x) => x.id === 'hack_squat').increment, 5);
-  kg.mon[0].sets = 99;
-  assert.notEqual(entry.program.mon[0].sets, 99, 'entry not shared');
-  assert.ok(programsEqual(programFromSaved(entry, 'lb'), PAIRED_PROGRAM));
-
-  assert.equal(notesFor(kg, 'mon', DAY_NOTES), PAIRED_NOTES.mon, 'a restored program shows its own notes');
-  assert.equal(notesFor(SEED_PROGRAM, 'mon', DAY_NOTES), DAY_NOTES.mon);
-  assert.deepEqual(notesFor({}, 'sat', DAY_NOTES), []);
+test('exercises that are the same keep their id, so history carries over', () => {
+  const old = new Set(allProgramExercises(STRAIGHT_PROGRAM).map((x) => x.id));
+  for (const id of ['leg_press', 'leg_curl', 'split_squat', 'kickstand_rdl', 'lat_pull_down', 'push_up', 'pallof',
+    'single_leg_calf_raise', 'copenhagen_plank', 'dead_bug', 'reverse_crunch', 'partial_sit_up', 'cable_row_er',
+    'side_lying_cuff_supersets', 'bird_dog', 'side_plank', 'hip_flexor_stretch', 'db_chest_supported_row', 'standing_bicep_curl']) {
+    assert.ok(old.has(id), id);
+    assert.ok(allProgramExercises(SEED_PROGRAM).some((x) => x.id === id), id);
+  }
 });
