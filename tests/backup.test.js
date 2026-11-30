@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExport, parseImport, planImport, toCSV, programsEqual, mergeSavedPrograms } from '../app/js/backup.js';
+import { buildExport, parseImport, planImport, toCSV, programsEqual, mergeSavedPrograms, mergeDaily } from '../app/js/backup.js';
 import { SEED_PROGRAM, DEFAULT_SETTINGS } from '../app/js/seed.js';
 
 const session = (id, extra = {}) => ({
@@ -48,12 +48,28 @@ test('CSV: one row per performed set, escaped note', () => {
   assert.equal(lines[1], '2026-01-05,A,Leg press,1,100,12,"seat 4, ""high""",lb,0,gym');
 });
 
+test('daily log: exported, validated, merged by date (mine wins, gaps filled)', () => {
+  const daily = { '2026-12-01': { min: true, shoulder: 2 } };
+  const back = parseImport(JSON.stringify(buildExport({ program: SEED_PROGRAM, settings: DEFAULT_SETTINGS, sessions: [], daily })));
+  assert.deepEqual(back.daily, daily);
+  const bad = { ...buildExport({ program: SEED_PROGRAM, settings: {}, sessions: [] }), daily: [1] };
+  assert.throws(() => parseImport(JSON.stringify(bad)), /daily log is malformed/);
+  const mine = { '2026-12-01': { min: true, shoulder: 2 } };
+  const theirs = { '2026-12-01': { shoulder: 5, bike: 30 }, '2026-12-02': { walk: true }, junk: { x: 1 } };
+  const r = mergeDaily(mine, theirs);
+  assert.deepEqual(r.daily, { '2026-12-01': { min: true, shoulder: 2, bike: 30 }, '2026-12-02': { walk: true } });
+  assert.equal(r.added, 2);
+  assert.equal(mergeDaily(r.daily, theirs).added, 0, 'idempotent');
+  assert.deepEqual(mine, { '2026-12-01': { min: true, shoulder: 2 } }, 'not mutated');
+});
+
 // ---------- older backups ----------
 
-test('v3 export: day sessions and programs validate, no cut', () => {
+test('v4 export: day sessions and programs validate, no cut, a daily log', () => {
   const data = buildExport({ program: SEED_PROGRAM, settings: DEFAULT_SETTINGS, sessions: [session('m', { day: 'armor', location: 'home' })] });
-  assert.equal(data.version, 3);
+  assert.equal(data.version, 4);
   assert.equal('cut' in data, false);
+  assert.deepEqual(data.daily, {});
   const back = parseImport(JSON.stringify(data));
   assert.equal(back.sessions[0].day, 'armor');
   assert.equal(back.program.home.armor.length, SEED_PROGRAM.home.armor.length);
