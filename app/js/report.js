@@ -89,7 +89,8 @@ export function buildCheckin({ program, settings, sessions, daily = {} }, now = 
   const out = [`# Gym Tracker check-in · ${dateKey(now)}`, ''];
   out.push(`Report v${REPORT_VERSION} · program: ${program?.name || 'unnamed'} · units: ${units} · default location: ${location}`);
   if (!plan || start == null) {
-    out.push('', 'No training plan active.', '', '## Sessions, last 14 days');
+    if (!program?.id) out.push('', 'No training plan active.');
+    out.push('', '## Sessions, last 14 days');
     const from = addDays(now, -13);
     for (const s of sessions.filter((x) => isFinished(x) && x.startedAt >= from).sort((a, b) => a.startedAt - b.startedAt)) {
       out.push('', ...sessionLines(s, units, program?.dayNames));

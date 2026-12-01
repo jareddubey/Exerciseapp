@@ -39,6 +39,12 @@ const reqP = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.
 export const getKV = (key) => tx('kv', 'readonly', (s) => reqP(s.get(key)));
 export const setKV = (key, value) => tx('kv', 'readwrite', (s) => { s.put(value, key); });
 
+// Keep the active program and its migration/archive metadata together.
+export const putProgramAndSettings = (program, settings) => tx('kv', 'readwrite', (store) => {
+  store.put(program, 'program');
+  store.put(settings, 'settings');
+});
+
 export const getAllSessions = () => tx('sessions', 'readonly', (s) => reqP(s.getAll()));
 export const putSession = (session) => tx('sessions', 'readwrite', (s) => { s.put(session); });
 export const putSessions = (list) => tx('sessions', 'readwrite', (s) => { list.forEach((x) => s.put(x)); });

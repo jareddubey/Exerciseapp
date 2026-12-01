@@ -14,7 +14,8 @@
 import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercises, updateEverywhere, programList, withProgramList, SLOT_KEYS, SLOTS, dayLabel } from './logic.js';
 import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-10.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
-import { SEED_PROGRAM } from './seed.js';
+import { SEED_PROGRAM, DAY_NOTES as PHASE_NOTES } from './programs/phase1-2026-11.js';
+import { SEED_PROGRAM as FULL_BODY, PROGRAM_ID } from './seed.js';
 
 /** 3-day full body + Armor (Oct 2026): replaces an A/B program, gym and home. */
 export function fullBodyUpdate(program) {
@@ -515,6 +516,12 @@ export function phase1Update(program) {
   };
 }
 
+export function simpleWeekUpdate(program) {
+  if (program.id === PROGRAM_ID) return { program, changes: [] };
+  const fresh = convertProgramUnits(structuredClone(FULL_BODY), 'lb', program.unit || 'lb');
+  return { program: fresh, changes: ['Three full-body workouts with five exercises each. Your previous program is saved.'] };
+}
+
 export const PROGRAM_UPDATES = [
   { id: 'full-body-3day-2026-10', title: '3-day full body + Armor', apply: fullBodyUpdate, undo: false },
   { id: 'cuff-straight-arm-2026-10', title: 'Shoulder superset cue', apply: cuffCueUpdate },
@@ -532,4 +539,6 @@ export const PROGRAM_UPDATES = [
   { id: 'lower-body-abs-2026-11', title: 'Lower body + abs: Mon/Fri gym, Wed home', apply: lowerBodyAbsUpdate },
   { id: 'phase1-2026-11', title: 'Phase 1: Calm & capacity', apply: phase1Update,
     archive: { name: 'Straight sets: hips, shoulder, muscle (Nov 2026)', notes: STRAIGHT_NOTES } },
+  { id: 'simple-mwf-2026-12', title: 'Three-day full body', apply: simpleWeekUpdate, undo: false,
+    archive: { name: 'Previous training program', notes: PHASE_NOTES } },
 ];

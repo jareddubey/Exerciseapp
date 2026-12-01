@@ -24,7 +24,7 @@ const DAY_INFO = {
 export const dayLabel = (day) => DAY_INFO[day]?.short ?? day;
 export const dayTitle = (day) => DAY_INFO[day]?.title ?? `Session ${day}`;
 // Date.getDay() → scheduled day
-const SCHEDULE = { 1: 'mon', 2: 'armor', 3: 'wed', 4: 'armor', 5: 'fri' };
+const SCHEDULE = { 1: 'mon', 3: 'wed', 5: 'fri' };
 
 // ---------- program structure ----------
 // program = { mon, wed, fri, armor: Exercise[], home: { mon, wed, fri, armor }, unit }
@@ -171,20 +171,15 @@ function byStartDesc(a, b) {
   return (b.startedAt || 0) - (a.startedAt || 0);
 }
 
-/**
- * Which day to offer: today's scheduled day (Mon/Wed/Fri lifting, Tue/Thu
- * Armor) unless it's already done today; otherwise the first lifting day not
- * done this week (Mon-Sun), else Armor.
- */
+// Offer the next scheduled lift. The user can start either other day manually.
 export function nextDay(sessions, now = Date.now()) {
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  const done = sessions.filter(isFinished);
-  const doneToday = new Set(done.filter((s) => s.finishedAt >= midnight.getTime()).map((s) => s.day));
-  const doneWeek = new Set(done.filter((s) => s.finishedAt >= weekStart(now)).map((s) => s.day));
-  const scheduled = SCHEDULE[new Date(now).getDay()];
-  if (scheduled && !doneToday.has(scheduled)) return scheduled;
-  return LIFT_DAYS.find((d) => !doneWeek.has(d)) || 'armor';
+  const start = weekStart(now);
+  const completed = new Set(sessions.filter((s) => isFinished(s) && s.startedAt >= start && s.startedAt <= now).map((s) => s.day));
+  const weekday = new Date(now).getDay() || 7;
+  for (let i = weekday; i <= 5; i++) {
+    if (SCHEDULE[i] && !completed.has(SCHEDULE[i])) return SCHEDULE[i];
+  }
+  return 'mon';
 }
 
 /**
