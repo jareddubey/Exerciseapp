@@ -30,11 +30,11 @@ function sess(day, at, entries, extra = {}) {
 // ---------- nextDay ----------
 const at = (dayOffset, hour = 18) => new Date(2026, 0, 5 + dayOffset, hour, 0).getTime(); // 0 = Mon 5 Jan
 
-test('nextDay: today\'s scheduled day (Mon/Wed/Fri lift, Tue/Thu Armor)', () => {
+test('nextDay: today\'s scheduled day (Mon/Wed/Fri or next scheduled lift)', () => {
   assert.equal(nextDay([], at(0)), 'mon');
-  assert.equal(nextDay([], at(1)), 'armor');
+  assert.equal(nextDay([], at(1)), 'wed');
   assert.equal(nextDay([], at(2)), 'wed');
-  assert.equal(nextDay([], at(3)), 'armor');
+  assert.equal(nextDay([], at(3)), 'fri');
   assert.equal(nextDay([], at(4)), 'fri');
 });
 
@@ -44,12 +44,12 @@ test('nextDay: once today\'s day is done, the first lifting day not done this we
   s.push(sess('wed', at(0, 12), {}));
   assert.equal(nextDay(s, at(0)), 'fri');
   s.push(sess('fri', at(0, 14), {}));
-  assert.equal(nextDay(s, at(0)), 'armor');
+  assert.equal(nextDay(s, at(0)), 'mon');
 });
 
-test('nextDay: weekend offers a missed lifting day; unfinished and last week\'s sessions don\'t count', () => {
+test('nextDay: weekend offers Monday; unfinished and last week\'s sessions don\'t count', () => {
   const s = [sess('mon', at(0), {}), { ...sess('wed', at(2), {}), finishedAt: null }, sess('wed', at(-5), {})];
-  assert.equal(nextDay(s, at(5)), 'wed');
+  assert.equal(nextDay(s, at(5)), 'mon');
   assert.equal(nextDay([], at(6)), 'mon');
 });
 

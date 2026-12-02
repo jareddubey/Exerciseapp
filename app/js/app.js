@@ -1,17 +1,17 @@
 import * as db from './db.js';
-import { SEED_PROGRAM, DEFAULT_SETTINGS, DAY_NOTES } from './seed.js';
+import { SEED_PROGRAM, DEFAULT_SETTINGS, DAY_NOTES, MAX_EXERCISES } from './seed.js';
 import {
   nextDay, suggestWeight, lastFor, lastNote, deloadStatus, sessionsThisWeek,
   lastWorkout, backupStatus, newSession, formatSets, formatTarget, fmtNum, isFinished,
   performedSets, exerciseCatalog, exerciseHistory, convertProgramUnits, makeExerciseId, clean, DAY,
   swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, noIncrement, locationOf,
-  slotName, SLOTS, DAYS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
+  slotName, SLOTS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
   uid, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
 } from './logic.js';
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
-  planFor, planWeek, shiftStart, armorVariant, flareState, prescribe, progressionHold, suggestFlare,
-  weekProgress, dateKey,
+  planFor, flareState, prescribe, progressionHold, suggestFlare,
+  dateKey,
 } from './plan.js';
 import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
@@ -77,34 +77,13 @@ const variantName = (v) => (v === 'armor1' ? 'Armor 1' : v === 'armor2' ? 'Armor
 
 // ---------------------------------------------------------------- training plan
 
-/** The active plan right now: { plan, start, week, flare } or null. */
-function planNow(now = Date.now()) {
-  const plan = planFor(state.program);
-  const start = plan ? state.settings.planStart?.[plan.id] : null;
-  if (!plan || start == null) return null;
-  return { plan, start, week: planWeek(plan, start, now), flare: flareState(state.settings.flare, now) };
-}
-/** The plan's shoulder/week progression rule, for suggestWeight's opts.hold. */
-const holdFn = (pn, opts = {}) => (pn
-  ? (ex) => progressionHold(ex, { sessions: state.sessions, daily: state.daily, week: pn.week, flare: pn.flare, units: units(), ...opts })
-  : undefined);
-/** What a session of `day` gets right now: { list, plan, deload } after the plan's week rules. */
-function sessionPlan(day, loc, pn = planNow()) {
-  const base = programList(state.program, day, loc);
-  if (!pn) return { list: base, plan: null, deload: false };
-  const variant = day === 'armor' ? armorVariant(state.sessions) : undefined;
-  const list = prescribe(base, { day, n: pn.week.n, info: pn.week.info, variant, flare: pn.flare?.phase });
-  return {
-    list,
-    deload: pn.week.info.sets === 'deload',
-    plan: { id: pn.plan.id, week: pn.week.n, ...(variant ? { variant } : {}), ...(pn.flare ? { flare: pn.flare.phase } : {}) },
-  };
-}
-/** The RIR to show: the plan week's override (weeks 1 and 6), else the exercise's own. */
-function rirFor(ex, session) {
-  const plan = planFor(state.program);
-  const wk = plan && session?.plan?.week ? plan.weeks[session.plan.week - 1] : null;
-  return wk?.rir || ex.rir || null;
+const holdFn = (opts = {}) => (ex) => progressionHold(ex, {
+  sessions: state.sessions, daily: state.daily, flare: flareState(state.settings.flare), units: units(), ...opts,
+});
+
+function sessionExercises(day, loc) {
+  const flare = flareState(state.settings.flare);
+  return prescribe(programList(state.program, day, loc), { day, flare: flare?.phase });
 }
 // A note is a paragraph, or { title, items } shown as a bulleted list.
 const dayNoteEl = (notes) => h('div', { class: 'day-note' }, notes.map((t) => typeof t === 'string' ? h('p', null, t)
@@ -408,7 +387,7 @@ function route() {
     case 'program': {
       const home = b === 'home';
       const d = home ? parts[2] : b;
-      view = viewProgram(home ? 'home' : 'gym', DAYS.includes(d) ? d : 'mon');
+      view = viewProgram(home ? 'home' : 'gym', LIFT_DAYS.includes(d) ? d : 'mon');
       currentRoute = 'program';
       break;
     }
@@ -484,19 +463,19 @@ function viewHome() {
         h('a', { class: 'btn small', href: '#/settings', style: 'display:inline-flex;align-items:center;text-decoration:none' }, 'Options'))));
   }
 
-  const pn = planNow(now);
-  if (pn?.flare) {
-    const f = pn.flare;
+  const flare = flareState(state.settings.flare, now);
+  if (flare) {
+    const f = flare;
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, f.phase === 'cut' ? `Flare protocol, day ${f.day} of 5. ` : `Flare rebuild, day ${f.day} of 14. `),
         f.phase === 'cut'
-          ? 'Shoulder and upper-body sets are halved automatically. Keep the wall isometrics, and train legs and cardio as normal. Don’t stop completely.'
+          ? 'Shoulder and upper-body sets are halved automatically. '
           : 'Full sets again, but shoulder weights hold until day 15. Build back to where you were.'),
       h('button', { class: 'btn small', onclick: async () => { if (confirm('End the flare protocol now?')) { await saveSettings({ flare: null }); route(); } } }, 'End flare protocol')));
-  } else if (pn && suggestFlare(state.daily, now) && ls.get('flareDismissed') !== dateKey(now)) {
+  } else if (suggestFlare(state.daily, now) && ls.get('flareDismissed') !== dateKey(now)) {
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, 'Shoulder worse this morning. '),
-        'Start the flare protocol? 5 days of half shoulder volume (the app does it), keep isometrics, legs and cardio, then build back over 9 days.'),
+        'Start the flare protocol? 5 days of half shoulder volume followed by 9 days holding shoulder weights.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', onclick: async () => { await saveSettings({ flare: { startedAt: Date.now() } }); route(); } }, 'Start flare protocol'),
         h('button', { class: 'btn small', onclick: () => { ls.set('flareDismissed', dateKey(Date.now())); route(); } }, 'Not now'))));
@@ -506,7 +485,7 @@ function viewHome() {
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, 'Deload week. '), `One set less per exercise, same weights. Ends ${fmtDate(dl.activeUntil)}.`),
       h('button', { class: 'btn small', onclick: async () => { await saveSettings({ lastDeloadAt: Date.now(), deloadStartedAt: null }); route(); } }, 'Deload done')));
-  } else if (dl.due && !pn) {
+  } else if (dl.due) {
     root.append(h('div', { class: 'banner' },
       h('p', null, h('b', null, `${dl.weeks} weeks since your last deload. `), 'Time for an easy week: one set less per exercise.'),
       h('div', { class: 'row' },
@@ -527,28 +506,27 @@ function viewHome() {
         [['gym', 'Gym'], ['home', 'Home']].map(([l, label]) =>
           h('button', { 'aria-pressed': String(loc === l), onclick: async () => { await saveSettings({ location: l }); route(); } }, label))));
     }
-    const sp = sessionPlan(next, loc, pn);
-    const list = sp.list;
+    const list = sessionExercises(next, loc);
     const pairs = new Set(list.map((x) => x.group).filter(Boolean)).size;
-    const what = [variantName(sp.plan?.variant) || dayName(next), loc === 'home' ? 'Home' : 'Gym',
-      dl.active || sp.deload ? 'Deload' : null, `${list.length} exercises${pairs ? ` · ${pairs} pairs` : ''}`].filter(Boolean);
+    const what = ['Full body', loc === 'home' ? 'Home' : 'Gym',
+      dl.active ? 'Deload' : null, `${list.length} exercises${pairs ? ` · ${pairs} pairs` : ''}`].filter(Boolean);
     root.append(
       h('button', { class: 'start', onclick: () => startSession(next) },
         `Start ${dayTitle(next)}`,
         h('small', null, what.join(' · '))),
       h('div', { class: 'row', style: 'justify-content:center;gap:0 4px' },
         h('span', { class: 'muted small' }, 'Or start'),
-        DAYS.filter((d) => d !== next).map((d) => h('button', { class: 'linkish', onclick: () => startSession(d) }, dayLabel(d)))));
+        LIFT_DAYS.filter((d) => d !== next).map((d) => h('button', { class: 'linkish', onclick: () => startSession(d) }, dayLabel(d)))));
   }
 
-  if (pn) root.append(todayCard(now), weekCard(pn, now));
+  root.append(todayCard(now));
 
   const lifts = sessionsThisWeek(state.sessions, now, [...LIFT_DAYS, 'A', 'B']);
-  const armor = sessionsThisWeek(state.sessions, now, ['armor']);
+
   root.append(h('div', { class: 'stats' },
     h('div', { class: 'stat' }, h('b', null, last ? fmtDate(last.finishedAt, { weekday: undefined }) : '—'),
       h('span', null, last ? `Last workout (${dayLabel(last.day)}${locationOf(last) === 'home' ? ' · Home' : ''})` : 'No workouts yet')),
-    h('div', { class: 'stat' }, h('b', null, `${lifts}/3 · ${armor}/2`), h('span', null, 'Lifting · Armor this week'))));
+    h('div', { class: 'stat' }, h('b', null, `${lifts}`), h('span', null, 'Workouts this week'))));
 
   root.append(h('nav', { class: 'nav' },
     h('a', { href: '#/history' }, 'History'),
@@ -569,66 +547,21 @@ function todayCard(now) {
     h('select', { class: 'field', onchange: (ev) => { set({ [field]: ev.target.value === '' ? null : Number(ev.target.value) }); route(); } },
       h('option', { value: '' }, '—'),
       Array.from({ length: 11 }, (_, i) => h('option', { value: String(i), selected: d[field] === i }, String(i)))));
-  const numIn = (field, label) => h('label', null, label, h('input', {
-    class: 'field', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: d[field] ?? '',
-    oninput: (ev) => set({ [field]: parseNum(ev.target.value) }),
-  }));
-  const cardio = h('details', { class: 'more', open: d.bike || d.ruck || d.note ? true : null },
-    h('summary', null, 'Cardio & note'),
-    h('div', { class: 'form', style: 'margin-top:8px' },
-      h('div', { class: 'grid2' }, numIn('bike', 'Bike (min)'), numIn('ruck', 'Walk / ruck (min)')),
-      h('div', { class: 'grid2' }, h('div', null, check('intervals', 'Bike was intervals')), numIn('pack', `Pack (${units()})`)),
-      h('label', null, 'Note', h('input', { class: 'field', autocomplete: 'off', value: d.note ?? '', oninput: (ev) => set({ note: ev.target.value.trim() }) }))));
-  return h('section', { class: 'card today', 'aria-label': 'Today' },
-    h('div', { class: 'ex-head' }, h('h2', null, 'Today'), h('span', { class: 'muted small' }, fmtDate(now))),
-    check('min', 'Shoulder minimum: wall isometrics + cross-body stretch'),
-    check('walk', 'Walk after the biggest meal, 10–15 min'),
+  return h('details', { class: 'card today', open: app.querySelector('.today')?.open },
+    h('summary', null, 'Shoulder & back check-in'),
     h('div', { class: 'form' },
       h('div', { class: 'grid2' }, score('shoulder', 'Shoulder this morning (0–10)'), score('back', 'Low back this morning (0–10)'))),
     check('pinch', 'Front-of-shoulder pinch yesterday'),
-    check('night', 'Shoulder woke me / night pain'),
-    cardio);
-}
-
-// The plan week: what changes, targets vs done, the tests, the check-in.
-function weekCard(pn, now) {
-  const { plan, week } = pn;
-  const info = week.info;
-  const pr = weekProgress(week, state.sessions, state.daily);
-  const line = (label, value, ok) => h('div', { class: `prog-row${ok ? ' ok' : ''}` }, h('span', null, label), h('b', null, value));
-  const ticked = state.settings.planTests?.[plan.id] || {};
-  const tests = week.n >= plan.weeks.length ? h('div', null,
-    h('p', { class: 'day-note-title', style: 'margin:12px 0 0' }, 'Phase tests'),
-    plan.tests.map((t) => h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: !!ticked[t.id], onchange: async (ev) => {
-        await saveSettings({ planTests: { ...state.settings.planTests, [plan.id]: { ...ticked, [t.id]: ev.target.checked } } });
-      } }), t.text))) : null;
-  return h('section', { class: 'card week', 'aria-label': 'Plan week' },
-    h('p', { class: 'muted small', style: 'margin:0' }, `${plan.name} · ${fmtDate(week.from, { weekday: undefined })} – ${fmtDate(week.to - DAY, { weekday: undefined })}`),
-    h('h2', null, week.over ? info.title : `Week ${week.n} of ${week.of}: ${info.title}`),
-    h('ul', { class: 'week-notes' },
-      info.notes.map((x) => h('li', null, x)),
-      h('li', null, h('b', null, 'Shoulder: '), info.shoulder),
-      info.rir ? h('li', null, `Effort: RIR ${info.rir}`) : null),
-    h('div', { class: 'prog' },
-      line('Strength days', `${pr.lifts}/3`, pr.lifts >= 3),
-      line('Armor', `${pr.armor}/2`, pr.armor >= 2),
-      line(`Bike (${info.bike.sessions} × ${info.bike.min}${info.bike.extraText ? ` ${info.bike.extraText}` : ''})`, `${pr.bike}/${pr.bikeTarget} min`, pr.bike >= pr.bikeTarget),
-      info.intervals ? line('Interval session', pr.intervals ? 'done' : '—', pr.intervals) : null,
-      line(info.saturday.text, pr.ruck ? `${pr.ruck} min${pr.pack ? ` · ${pr.pack} ${units()}` : ''}` : '—', pr.ruck >= info.saturday.min),
-      line('Shoulder minimum', `${pr.minDays}/7 days`, pr.minDays >= 6)),
-    tests,
-    h('a', { class: 'btn block', href: '#/checkin', style: 'display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:12px' }, 'Weekly check-in for Claude'));
+    check('night', 'Shoulder woke me / night pain'));
 }
 
 async function startSession(day) {
   if (activeSession()) return go('#/session');
   const dl = deloadStatus(state.settings, state.sessions);
-  const pn = planNow();
   const loc = currentLocation();
-  const sp = sessionPlan(day, loc, pn);
+  if (!LIFT_DAYS.includes(day)) return;
   const s = newSession(day, state.program, state.sessions, {
-    units: units(), deload: dl.active || sp.deload, location: loc, list: sp.list, plan: sp.plan, hold: holdFn(pn),
+    units: units(), deload: dl.active, location: loc, list: sessionExercises(day, loc), hold: holdFn(),
   });
   state.sessions.push(s);
   await db.putSession(s);
@@ -669,10 +602,11 @@ function viewSession(session) {
     root.append(dayNoteEl(dayNotes(session.day)));
   }
   // Paired exercises (A1, A2) sit together in one bordered group.
+  const firstUnfinished = session.entries.findIndex((e) => e.sets.some((set) => !set.done));
   const labels = pairLabels(session.entries.map((e) => e.target || {}));
   let group = null;
   session.entries.forEach((e, i) => {
-    const card = exerciseCard(session, i, live, save, labels[i]);
+    const card = exerciseCard(session, i, live, save, labels[i], i === firstUnfinished);
     const g = /\d$/.test(labels[i] || '') ? e.target.group : null;
     if (!g) { group = null; root.append(card); return; }
     if (group?.key !== g) { group = { key: g, el: h('div', { class: 'pair-group' }) }; root.append(group.el); }
@@ -685,7 +619,7 @@ function viewSession(session) {
       class: 'btn block', onclick: () => { const panel = h('section', { class: 'card' }, ...addPanel(session)); addBtn.replaceWith(panel); panel.scrollIntoView({ block: 'nearest' }); },
     }, '+ Add exercise');
     foot.append(
-      addBtn,
+      session.entries.length < MAX_EXERCISES ? addBtn : null,
       h('button', { class: 'btn primary block', style: 'min-height:56px;font-size:19px', onclick: () => finishSession(session) }, 'Finish session'),
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: session.deload, onchange: (ev) => { session.deload = ev.target.checked; save(); } }),
@@ -704,7 +638,7 @@ function viewSession(session) {
   return root;
 }
 
-function exerciseCard(session, ei, live, save, pairLabel) {
+function exerciseCard(session, ei, live, save, pairLabel, expanded) {
   const e = session.entries[ei];
   const unit = session.unit;
   const ex = e.target || programDef(e.exerciseId) ||
@@ -713,8 +647,8 @@ function exerciseCard(session, ei, live, save, pairLabel) {
   const wUnit = ex.notch ? 'notch' : ex.perHand ? `${unit} ea` : unit;
   const opts = { units: unit, before: session.startedAt, excludeId: session.id, day: session.day };
   const last = lastFor(e.exerciseId, state.sessions, opts);
-  const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn(planNow(), { before: session.startedAt, excludeId: session.id }) }) : null;
-  const rir = rirFor(ex, session);
+  const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn({ before: session.startedAt, excludeId: session.id }) }) : null;
+  const rir = ex.rir;
   const prevNote = lastNote(e.exerciseId, state.sessions, opts);
   const inc = ex.notch ? 1 : ex.increment || (unit === 'kg' ? 1.25 : 2.5);
   const repBase = (si) => last?.sets[si]?.reps ?? last?.sets[last.sets.length - 1]?.reps ?? ex.repMax;
@@ -722,7 +656,7 @@ function exerciseCard(session, ei, live, save, pairLabel) {
   const measure = ex.measure === 'time' ? 'Sec' : ex.measure === 'distance' ? 'Meters' : 'Reps';
   const repStep = ex.measure ? 5 : 1;
   const badge = sug?.increase && !ex.band ? `↑ Add ${fmtNum(ex.increment)} ${wUnit}`
-    : !sug?.hitTop ? null
+    : !sug?.hitTop || sug.held ? null
       : ex.band ? '↑ Stronger band'
         : ex.notch ? '↓ Lower the bar a notch'
           : ex.bodyweight && ex.repMin < ex.repMax ? '↑ Harder variation' : null;
@@ -731,11 +665,6 @@ function exerciseCard(session, ei, live, save, pairLabel) {
   const updateCount = () => { count.textContent = `${e.sets.filter((s) => s.done).length}/${e.sets.length}`; };
 
   const card = h('section', { class: 'card', 'aria-label': e.name, 'data-ei': String(ei) },
-    h('div', { class: 'ex-head' }, pairLabel ? h('span', { class: 'pair' }, pairLabel) : null, h('h2', null, e.name), count,
-      live ? h('button', {
-        class: 'icon-btn ex-remove', 'aria-label': `Remove ${e.name} from this workout`, title: 'Remove from this workout',
-        onclick: () => card.replaceChildren(...removePanel(session, ei)),
-      }, '✕') : null),
     ex.cue ? h('p', { class: 'cue' }, ex.cue) : null,
     h('div', { class: 'meta' },
       h('span', { class: 'target' }, formatTarget({ ...ex, sets: e.sets.length }, false)),
@@ -820,12 +749,25 @@ function exerciseCard(session, ei, live, save, pairLabel) {
       class: 'tick', 'aria-pressed': String(!!s.done), 'aria-label': `Set ${si + 1} done`,
       onclick: () => {
         s.done = !s.done;
+        if (s.done && s.reps == null) {
+          s.reps = repBase(si);
+          reps.value = s.reps;
+        }
         tick.setAttribute('aria-pressed', String(s.done));
         row.classList.toggle('done', s.done);
         updateCount();
         save();
+        flushSave(session.id);
         if (s.done && live) {
           const nx = nextUp(session.entries, ei);
+          if (e.sets.every((set) => set.done) && nx != null && nx !== ei) {
+            const next = app.querySelector(`[data-ei="${nx}"] > details`);
+            if (next) {
+              card.querySelector('.exercise').open = false;
+              next.open = true;
+              next.scrollIntoView({ block: 'nearest' });
+            }
+          }
           rest.start(ex.restSec || 60, nx == null ? e.name : `next: ${session.entries[nx].name}`);
         }
       },
@@ -840,7 +782,8 @@ function exerciseCard(session, ei, live, save, pairLabel) {
 
   renderSets();
 
-  card.append(h('div', { class: 'set-actions' },
+  const options = h('details', { class: 'more' }, h('summary', null, 'Exercise options'));
+  options.append(h('div', { class: 'set-actions' },
     h('button', {
       class: 'btn small', onclick: () => {
         const prev = e.sets[e.sets.length - 1];
@@ -866,11 +809,19 @@ function exerciseCard(session, ei, live, save, pairLabel) {
       onclick: () => card.replaceChildren(...swapPanel(session, ei)),
     }, '⇄ Swap') : null));
 
-  card.append(h('textarea', {
+  options.append(h('textarea', {
     class: 'note', rows: '1', placeholder: 'Note (seat position, how it felt…)', value: e.note || '',
     'aria-label': `${e.name} note`,
     oninput: (ev) => { e.note = ev.target.value; save(); },
   }));
+  if (live) options.append(h('button', {
+    class: 'btn small danger', onclick: () => card.replaceChildren(...removePanel(session, ei)),
+  }, 'Remove exercise'));
+  card.append(options);
+  const summary = h('summary', { class: 'ex-head' }, pairLabel ? h('span', { class: 'pair' }, pairLabel) : null,
+    h('h2', null, e.name), count);
+  const details = h('details', { class: 'exercise', open: !live || expanded }, summary, ...card.childNodes);
+  card.replaceChildren(details);
   return card;
 }
 
@@ -1045,8 +996,12 @@ function exerciseChooser(session, base = {}) {
 // Re-render the session, then bring the card for entry `ei` into view.
 function showEntry(ei) {
   route();
-  requestAnimationFrame(() => requestAnimationFrame(() =>
-    app.querySelector(`.card[data-ei="${ei}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const card = app.querySelector(`.card[data-ei="${ei}"]`);
+    const details = card?.querySelector('.exercise');
+    if (details) details.open = true;
+    card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }));
 }
 
 /** A program slot's plan fields (`only`, `fromWeek`), kept when its exercise is swapped. */
@@ -1068,6 +1023,7 @@ function swapPanel(session, ei) {
     if (base.group) ex = { ...ex, group: base.group, restSec: base.restSec ?? ex.restSec };
     else delete ex.group;
     const r = swapEntry(session, ei, ex, state.sessions);
+    if (r.kept && session.entries.length >= MAX_EXERCISES) return toast('This exercise has logged data. Swap an unstarted exercise instead.');
     session.entries = r.entries;
     autosave(session);
     await flushSave(session.id);
@@ -1104,6 +1060,10 @@ function addPanel(session) {
   const permanent = h('input', { type: 'checkbox' });
 
   async function doAdd() {
+    if (session.entries.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
+    if (permanent.checked && (!LIFT_DAYS.includes(session.day) || programList(state.program, session.day, loc).length >= MAX_EXERCISES)) {
+      return toast('The program is full. Add this exercise to this workout only.');
+    }
     const ex = chooser.build();
     if (!ex) return;
     delete ex.group;
@@ -1293,10 +1253,10 @@ function viewProgram(loc, day) {
       [['gym', 'Gym'], ['home', 'Home']].map(([l, label]) =>
         h('button', { 'aria-pressed': String(l === loc), onclick: nav(l, day) }, label))),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Day', style: 'margin-top:8px' },
-      DAYS.map((d) => h('button', { 'aria-pressed': String(d === day), onclick: nav(loc, d) }, dayLabel(d)))));
+      LIFT_DAYS.map((d) => h('button', { 'aria-pressed': String(d === day), onclick: nav(loc, d) }, dayLabel(d)))));
   if (dayNotes(day).length) root.append(dayNoteEl(dayNotes(day)));
   root.append(h('p', { class: 'muted small' },
-    `Weights and increments in ${units()}. Exercises with the same pair letter alternate sets. Renaming keeps history; “Swap” starts a new exercise and leaves the old history under the old one.`));
+    `Up to five exercises. Weights in ${units()}.`));
 
   const labels = pairLabels(list);
   list.forEach((ex, i) => {
@@ -1320,7 +1280,7 @@ function viewProgram(loc, day) {
   });
 
   if (isEditing(loc, day) && editing.mode === 'add') root.append(exerciseForm(loc, day, list.length, 'add'));
-  else {
+  else if (list.length < MAX_EXERCISES) {
     root.append(h('button', { class: 'btn primary block', style: 'margin-top:16px', onclick: () => { editing = { loc, day, index: list.length, mode: 'add' }; route(); } }, '+ Add exercise'));
   }
   root.append(savedProgramsSection());
@@ -1333,18 +1293,22 @@ function savedProgramsSection() {
   const saved = state.settings.savedPrograms || [];
   return h('div', null,
     h('h3', null, 'Saved programs'),
-    h('p', { class: 'muted small' }, 'Switch between whole programs. Exercises keep their history either way, and Restore saves your current program first.'),
+    h('p', { class: 'muted small' }, 'Restore a three-day program here. Previous schedules stay in your backup.'),
     saved.map((x) => {
       const inUse = programsEqual(x.program, state.program);
       return h('div', { class: 'card prog-item' },
         h('div', { class: 'ex-head' }, h('h2', null, x.name, inUse ? h('span', { class: 'tag', style: 'margin-left:6px' }, 'IN USE') : null)),
         h('div', { class: 'meta muted' }, `Saved ${fmtDate(x.savedAt, { year: 'numeric' })}`),
         h('div', { class: 'row' },
-          inUse ? null : h('button', { class: 'btn small', onclick: () => restoreSaved(x) }, 'Restore'),
+          inUse ? null : fitsSchedule(x.program) ? h('button', { class: 'btn small', onclick: () => restoreSaved(x) }, 'Restore') : h('span', { class: 'muted small' }, 'Archived · previous schedule'),
           h('button', { class: 'btn small danger', 'aria-label': `Delete ${x.name}`, onclick: () => deleteSaved(x) }, '✕')));
     }),
     h('button', { class: 'btn block', style: 'margin-top:12px', onclick: () => saveCurrentProgram() }, 'Save current program'));
 }
+
+// Old workouts remain readable in History and travel with backups.
+const fitsSchedule = (p) => isDayProgram(p) && !p.plan && SLOTS.every(([loc, day]) =>
+  programList(p, day, loc).length <= (day === 'armor' ? 0 : MAX_EXERCISES));
 
 const savedEntry = (name) => ({
   id: uid(), name, savedAt: Date.now(), program: structuredClone(state.program), notes: state.program.notes ?? DAY_NOTES,
@@ -1481,6 +1445,7 @@ function exerciseForm(loc, day, index, mode) {
     for (const k of ['group', 'measure', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
     const ex = { ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields };
     const next = [...list];
+    if (mode === 'add' && next.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
     if (mode === 'add') next.push(ex);
     else next[index] = ex;
     // keep shared exercises (same id on other days) in sync
@@ -1519,7 +1484,7 @@ function viewCheckin() {
   }
   root.append(
     h('p', { class: 'small' }, 'Once a week, send this to Claude with ', h('b', null, '/checkin'),
-      '. It covers this plan week and the last one: sessions set by set, the daily log, bike and ruck minutes, sets per muscle group, the flare state and the tests.'),
+      '. It includes your recorded strength sessions from the last two weeks.'),
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', onclick: copy }, 'Copy'),
       h('button', { class: 'btn', onclick: share }, 'Share…')),
@@ -1546,6 +1511,7 @@ function viewSettings() {
       'Beep when rest is over'),
     h('p', { class: 'muted small' }, 'Vibration works on Android. iPhone doesn’t allow web apps to vibrate, and the beep is muted by the silent switch, so the bar also flashes.'));
 
+  root.append(h('a', { class: 'btn', href: '#/checkin' }, 'Workout report'));
   root.append(h('h3', null, 'Backup'),
     h('p', { class: 'small' }, s.lastBackupAt ? `Last backup: ${fmtDate(s.lastBackupAt, { year: 'numeric' })} (${Math.floor((Date.now() - s.lastBackupAt) / DAY)} days ago)` : 'Never backed up.'),
     h('div', { class: 'stack' },
@@ -1554,26 +1520,6 @@ function viewSettings() {
       h('label', { class: 'btn block', style: 'display:flex;align-items:center;justify-content:center' },
         'Import backup (JSON)',
         h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none', onchange: (ev) => importJSON(ev.target) }))));
-
-  const pn = planNow();
-  if (pn) {
-    const shift = async (weeks, msg) => {
-      await saveSettings({ planStart: { ...s.planStart, [pn.plan.id]: shiftStart(pn.start, weeks) } });
-      toast(msg);
-      route();
-    };
-    root.append(h('h3', null, 'Training plan'),
-      h('p', { class: 'small' }, `${pn.plan.name}: week ${pn.week.n}${pn.week.over ? '' : ` of ${pn.week.of}`}. Week 1 began ${fmtDate(pn.start, { year: 'numeric' })}.`),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn small', onclick: () => shift(1, 'Repeating a week') }, 'Repeat a week'),
-        h('button', { class: 'btn small', onclick: () => shift(-1, 'Skipped ahead a week') }, 'Skip ahead a week'),
-        h('button', { class: 'btn small', onclick: () => { if (confirm('Start week 1 over, from this week?')) shift(Math.round((weekStart(Date.now()) - pn.start) / (7 * DAY)), 'Week 1 starts this week'); } }, 'Restart at week 1')),
-      h('p', { class: 'muted small' }, '“Repeat a week” moves you back one week (when a test or a flare means doing a week again).'),
-      h('p', { class: 'small' }, pn.flare ? `Flare protocol: ${pn.flare.phase}, day ${pn.flare.day}.` : 'Flare protocol: off.'),
-      h('div', { class: 'row' }, pn.flare
-        ? h('button', { class: 'btn small', onclick: async () => { await saveSettings({ flare: null }); toast('Flare protocol ended'); route(); } }, 'End flare protocol')
-        : h('button', { class: 'btn small', onclick: async () => { if (confirm('Start the flare protocol? 5 days of half shoulder volume, then 9 days of full sets with no shoulder increases.')) { await saveSettings({ flare: { startedAt: Date.now() } }); route(); } } }, 'Start flare protocol')));
-  }
 
   root.append(h('h3', null, 'Deload'),
     h('p', { class: 'small' }, dl.active
@@ -1657,7 +1603,7 @@ async function importJSON(input) {
   }
   const plan = planImport(state.sessions, data.sessions);
   // Backups from before the 3-day program hold an A/B program; it isn't applied.
-  const oldProgram = data.program && !isDayProgram(data.program);
+  const oldProgram = data.program && !fitsSchedule(data.program);
   const progDiff = data.program && !oldProgram && !programsEqual(data.program, state.program);
   const savedIn = mergeSavedPrograms(state.settings.savedPrograms, data.settings?.savedPrograms);
   const newSaved = savedIn.length - (state.settings.savedPrograms || []).length;
@@ -1670,7 +1616,7 @@ async function importJSON(input) {
     progDiff ? '• The backup has a different program (you’ll be asked)' : null,
     newSaved ? `• ${newSaved} saved program(s) will be added` : null,
     dailyIn.added ? `• ${dailyIn.added} day(s) of the daily log will be added or filled in` : null,
-    oldProgram ? '• The backup’s program is the old A/B one, so your current program is kept' : null,
+    oldProgram ? '• The backup’s program uses a previous schedule, so your current program is kept' : null,
   ].filter(Boolean);
   if (!confirm(lines.join('\n'))) return;
 
@@ -1722,8 +1668,7 @@ async function load() {
   if (!program) {
     // A fresh program already includes every update.
     state.settings.appliedUpdates = PROGRAM_UPDATES.map((u) => u.id);
-    await db.setKV('program', state.program);
-    await db.setKV('settings', state.settings);
+    await db.putProgramAndSettings(state.program, state.settings);
   } else {
     await applyProgramUpdates();
   }
@@ -1756,7 +1701,7 @@ async function applyProgramUpdates() {
     if (u.archive) {
       archived = u.archive;
       saved = addSavedProgram(saved, {
-        id: u.id, name: u.archive.name, savedAt: Date.now(), program: structuredClone(program), notes: program.notes ?? u.archive.notes,
+        id: u.id, name: program.name || u.archive.name, savedAt: Date.now(), program: structuredClone(program), notes: program.notes ?? u.archive.notes,
       });
     }
     program = r.program;
@@ -1772,15 +1717,16 @@ async function applyProgramUpdates() {
     // Undo brings the replaced program back with its own day notes.
     await db.setKV(`programBackup:${id}`, archived && !backup.notes ? { ...backup, notes: archived.notes } : backup);
     state.settings.savedPrograms = saved;
-    await saveProgram(program);
+    state.program = { ...program, updatedAt: Date.now() };
     state.settings.programNotice = {
       id,
-      title: [prev?.title, ...titles].filter(Boolean).join(' + '),
-      changes: [...(prev?.changes || []), ...changes],
+      title: titles.at(-1),
+      changes: changes.slice(-1),
       undo: prev?.undo !== false && pending.every((u) => u.undo !== false),
     };
   }
-  await saveSettings({ appliedUpdates: [...applied] });
+  state.settings.appliedUpdates = [...applied];
+  await db.putProgramAndSettings(state.program, state.settings);
 }
 
 async function undoProgramUpdate(notice) {

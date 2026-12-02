@@ -304,3 +304,7 @@ h3 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); text-transform: u
 .prog-row.ok b::before { content: "✓ "; }
 .plan-line b { color: var(--text); }
 .report { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 50vh; white-space: pre; overflow: auto; }
+
+.exercise > summary { cursor: pointer; min-height: 44px; }
+.exercise > summary::after { content: '▸'; color: var(--muted); }
+.exercise[open] > summary::after { content: '▾'; }

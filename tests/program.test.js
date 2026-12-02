@@ -6,7 +6,8 @@ import {
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
 import { phase1Update, fullBodyUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
-import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES, DEFAULT_SETTINGS } from '../app/js/seed.js';
+import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES } from '../app/js/programs/phase1-2026-11.js';
+import { DEFAULT_SETTINGS, SEED_PROGRAM as CURRENT } from '../app/js/seed.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from '../app/js/programs/straight-sets-2026-11.js';
 import { PHASE1, PHASE1_ID, MUSCLE_LABELS, planWeek, prescribe, volumePlanned, planFor } from '../app/js/plan.js';
 
@@ -152,7 +153,7 @@ test('Phase 1 update replaces the straight-sets program, gym and home, in the pr
   assert.deepEqual(phase1Update(phase1Update(old).program).changes, [], 'idempotent');
   assert.deepEqual(phase1Update({ ...SEED_PROGRAM, unit: 'lb' }).changes, [], 'no-op on the seed');
   const u = PROGRAM_UPDATES.find((x) => x.id === 'phase1-2026-11');
-  assert.equal(u, PROGRAM_UPDATES.at(-1));
+  assert.ok(PROGRAM_UPDATES.includes(u));
   assert.equal(u.apply, phase1Update);
   assert.notEqual(u.undo, false);
   assert.deepEqual([u.archive.name, u.archive.notes], ['Straight sets: hips, shoulder, muscle (Nov 2026)', STRAIGHT_NOTES]);
@@ -162,8 +163,8 @@ test('every update in order takes an A/B program to the current seed', () => {
   const ab = { unit: 'lb', A: [{ id: 'leg_press', name: 'Leg press' }], B: [], home: { A: [], B: [] } };
   assert.ok(isDayProgram(fullBodyUpdate(ab).program));
   const r = PROGRAM_UPDATES.reduce((p, u) => u.apply(p).program, ab);
-  assert.ok(programsEqual(r, SEED_PROGRAM));
-  assert.equal(r.plan, PHASE1_ID);
+  assert.ok(programsEqual(r, CURRENT));
+  assert.equal(r.id, CURRENT.id);
 });
 
 test('exercises that are the same keep their id, so history carries over', () => {
@@ -174,4 +175,23 @@ test('exercises that are the same keep their id, so history carries over', () =>
     assert.ok(old.has(id), id);
     assert.ok(allProgramExercises(SEED_PROGRAM).some((x) => x.id === id), id);
   }
+});
+
+test('current gym and home programs cover full body, shoulder and trunk in five slots', () => {
+  for (const loc of ['gym', 'home']) {
+    for (const day of LIFT_DAYS) {
+      const list = programList(CURRENT, day, loc);
+      assert.equal(list.length, 5);
+      assert.equal(new Set(list.map(ex => ex.id)).size, 5);
+      assert.ok(list.some(ex => ex.shoulder === 'rehab'));
+      for (const muscles of [['quads', 'glutes'], ['back'], ['chest'], ['core']]) {
+        assert.ok(list.some(ex => ex.muscles.some(m => muscles.includes(m))), loc + ' ' + day);
+      }
+    }
+    assert.deepEqual(programList(CURRENT, 'armor', loc), []);
+  }
+  const update = PROGRAM_UPDATES.at(-1);
+  const migrated = update.apply({ ...SEED_PROGRAM, unit: 'kg' }).program;
+  assert.equal(migrated.unit, 'kg');
+  assert.equal(update.apply(migrated).program, migrated);
 });

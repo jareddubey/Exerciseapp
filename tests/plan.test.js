@@ -6,7 +6,8 @@ import {
   progressionHold, weekProgress, volumeDone, dateKey, addDays, weekDates, bikeTarget,
 } from '../app/js/plan.js';
 import { buildCheckin } from '../app/js/report.js';
-import { SEED_PROGRAM, DEFAULT_SETTINGS } from '../app/js/seed.js';
+import { SEED_PROGRAM } from '../app/js/programs/phase1-2026-11.js';
+import { DEFAULT_SETTINGS } from '../app/js/seed.js';
 
 const START = PHASE1.defaultStart; // Mon Nov 30 2026, local midnight
 const on = (day, hour = 18) => addDays(START, day) + hour * 3600e3; // day 0 = Mon Nov 30
