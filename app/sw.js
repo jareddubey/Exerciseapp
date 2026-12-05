@@ -13,6 +13,7 @@ const ASSETS = [
   './js/db.js',
   './js/seed.js',
   './js/programs/phase1-2026-11.js',
+  './js/programs/full-body-mwf-2026-12.js',
   './js/programs/paired-2026-10.js',
   './js/chart.js',
   './js/updates.js',

@@ -132,6 +132,16 @@ test('prefillWeights: mirrors last session per set, or all-up on progression', (
   assert.deepEqual(prefillWeights(press, up, 3), [95, 95, 95]);
 });
 
+test('prefillWeights: startWeight only seeds the first session; history wins after that', () => {
+  const kb = { id: 'kb_carry', name: 'KB carry', sets: 3, repMin: 10, repMax: 10, increment: 4, startWeight: 12, perSide: true, measure: 'distance', distUnit: 'yd' };
+  assert.deepEqual(prefillWeights(kb, [], 3), [12, 12, 12]);
+  assert.deepEqual(prefillWeights(kb, [sess('mon', T0, { kb_carry: [[16, 8], [16, 8], [16, 8]] })], 3), [16, 16, 16]);
+  assert.deepEqual(prefillWeights(press, [], 3), [null, null, null], 'no startWeight: blank');
+  assert.equal(newSession('mon', { mon: [kb], wed: [], fri: [], armor: [] }, [], { now: T0 }).entries[0].sets[0].weight, 12);
+  assert.equal(formatTarget(kb), '3 × 10 yd/side');
+  assert.equal(formatTarget({ ...kb, distUnit: undefined }), '3 × 10 m/side', 'meters by default');
+});
+
 // ---------- lastPerformance / notes ----------
 test('lastPerformance: before/excludeId filters (editing an old session)', () => {
   const a = sess('A', T0, { chest_press: [[80, 12], [80, 12], [80, 12]] });

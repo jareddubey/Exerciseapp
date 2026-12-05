@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, newSession, notesFor,
-  updateEverywhere,
+  updateEverywhere, formatTarget,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
-import { phase1Update, fullBodyUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
+import { phase1Update, fullBodyUpdate, simpleWeekUpdate, ptUpperUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
+import { MWF_PROGRAM } from '../app/js/programs/full-body-mwf-2026-12.js';
 import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES } from '../app/js/programs/phase1-2026-11.js';
-import { DEFAULT_SETTINGS, SEED_PROGRAM as CURRENT } from '../app/js/seed.js';
+import { DEFAULT_SETTINGS, SEED_PROGRAM as CURRENT, MAX_EXERCISES } from '../app/js/seed.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from '../app/js/programs/straight-sets-2026-11.js';
 import { PHASE1, PHASE1_ID, MUSCLE_LABELS, planWeek, prescribe, volumePlanned, planFor } from '../app/js/plan.js';
 
@@ -177,21 +178,65 @@ test('exercises that are the same keep their id, so history carries over', () =>
   }
 });
 
-test('current gym and home programs cover full body, shoulder and trunk in five slots', () => {
+test('frozen five-exercise MWF program still covers full body, shoulder and trunk in five slots', () => {
   for (const loc of ['gym', 'home']) {
     for (const day of LIFT_DAYS) {
-      const list = programList(CURRENT, day, loc);
+      const list = programList(MWF_PROGRAM, day, loc);
       assert.equal(list.length, 5);
-      assert.equal(new Set(list.map(ex => ex.id)).size, 5);
-      assert.ok(list.some(ex => ex.shoulder === 'rehab'));
       for (const muscles of [['quads', 'glutes'], ['back'], ['chest'], ['core']]) {
         assert.ok(list.some(ex => ex.muscles.some(m => muscles.includes(m))), loc + ' ' + day);
       }
     }
+  }
+  const migrated = simpleWeekUpdate({ ...SEED_PROGRAM, unit: 'kg' }).program;
+  assert.equal(migrated.unit, 'kg');
+  assert.equal(migrated.id, MWF_PROGRAM.id);
+  assert.equal(simpleWeekUpdate(CURRENT).program, CURRENT, 'does not undo the PT update');
+});
+
+test('PT program: every PT upper-body exercise each week, legs every day, at most five a day', () => {
+  const PT = { 'Bottoms-up kettlebell carry': [10, 10], 'triceps pushdown': [10, 12], 'Chest-supported': [10, 12],
+    'row to external rotation': [10, 12], 'Dead hang': [10, 10], 'DB curl': [10, 10] };
+  for (const loc of ['gym', 'home']) {
+    const days = Object.fromEntries(LIFT_DAYS.map((d) => [d, programList(CURRENT, d, loc)]));
+    const on = (re) => LIFT_DAYS.filter((d) => days[d].some((ex) => re.test(ex.name)));
+    for (const d of LIFT_DAYS) {
+      assert.ok(days[d].length <= MAX_EXERCISES, `${loc} ${d}`);
+      assert.equal(new Set(days[d].map((ex) => ex.id)).size, days[d].length);
+      assert.ok(days[d].some((ex) => ex.muscles.some((m) => ['quads', 'hamstrings', 'glutes'].includes(m))), `${loc} ${d} has legs`);
+      assert.ok(days[d].some((ex) => ex.shoulder), `${loc} ${d} has upper body`);
+    }
+    for (const [name, [lo, hi]] of Object.entries(PT)) {
+      const hits = LIFT_DAYS.flatMap((d) => days[d].filter((ex) => ex.name.includes(name)));
+      assert.ok(hits.length >= 1, `${loc}: ${name}`);
+      for (const ex of hits) assert.deepEqual([ex.sets, ex.repMin, ex.repMax], [3, lo, hi], `${loc}: ${name}`);
+    }
+    assert.deepEqual(on(/Split squat/), ['mon']);
+    assert.deepEqual(on(/RDL/), ['wed']);
+    assert.deepEqual(on(/calf raise/), ['mon', 'fri']);
+    assert.deepEqual(on(loc === 'gym' ? /Leg press/ : /Goblet squat/), ['fri']);
     assert.deepEqual(programList(CURRENT, 'armor', loc), []);
   }
-  const update = PROGRAM_UPDATES.at(-1);
-  const migrated = update.apply({ ...SEED_PROGRAM, unit: 'kg' }).program;
-  assert.equal(migrated.unit, 'kg');
-  assert.equal(update.apply(migrated).program, migrated);
+  const carry = programList(CURRENT, 'mon', 'gym').find((ex) => ex.id === 'bottoms_up_kb_carry');
+  assert.equal(formatTarget(carry), '3 × 10 yd/side');
+  assert.equal(carry.startWeight, 12);
+});
+
+test('PT update: replaces the MWF program in its unit, keeps ids, saves the old one, offers Undo', () => {
+  const r = ptUpperUpdate({ ...structuredClone(MWF_PROGRAM), unit: 'kg' });
+  assert.equal(r.changes.length, 1);
+  assert.equal(r.program.id, CURRENT.id);
+  assert.equal(r.program.unit, 'kg');
+  const carry = programList(r.program, 'fri', 'home').find((ex) => ex.id === 'bottoms_up_kb_carry');
+  assert.equal(carry.startWeight, 5.5, '12 lb in kg');
+  assert.equal(ptUpperUpdate(r.program).program, r.program, 'idempotent');
+  const u = PROGRAM_UPDATES.at(-1);
+  assert.equal(u.apply, ptUpperUpdate);
+  assert.notEqual(u.undo, false);
+  assert.ok(u.archive.name);
+  // Exercises the user already logged keep their ids.
+  for (const id of ['split_squat', 'kickstand_rdl', 'leg_press', 'goblet_squat', 'single_leg_calf_raise', 'db_chest_supported_row',
+    'cable_row_er', 'band_row_er', 'tri_pushdown', 'band_pushdown', 'standing_bicep_curl']) {
+    assert.ok(allProgramExercises(CURRENT).some((x) => x.id === id), id);
+  }
 });

@@ -32,7 +32,7 @@ const SCHEDULE = { 1: 'mon', 3: 'wed', 5: 'fri' };
 // A session's `location` is 'gym' (or absent, for older sessions) or 'home'.
 //
 // Exercise fields: id, name, cue, increment, load flags (perHand | bodyweight |
-// band | notch), perSide, measure ('time' = seconds, 'distance' = meters,
+// band | notch), perSide, measure ('time' = seconds, 'distance' = meters, or yards with distUnit 'yd',
 // absent = reps), plus the per-day prescription in SLOT_KEYS. `group` pairs
 // exercises: the same letter on one day means alternate their sets (A1, A2).
 // `only` ('armor1' | 'armor2') and `fromWeek` let the training plan (plan.js)
@@ -285,7 +285,8 @@ export function suggestWeight(exercise, sessions, opts = {}) {
 export function prefillWeights(exercise, sessions, nSets, opts = {}) {
   const units = opts.units || 'lb';
   const sug = suggestWeight(exercise, sessions, opts);
-  if (sug.weight == null) return Array(nSets).fill(null);
+  // No history yet: the program's starting weight, if it has one.
+  if (sug.weight == null) return Array(nSets).fill(sug.last ? null : exercise.startWeight ?? null);
   if (sug.increase) return Array(nSets).fill(sug.weight);
   // Same weight: mirror last session set-by-set (handles drop sets), rounded
   // to 0.5 in case of a unit conversion.
@@ -497,7 +498,11 @@ export function convertProgramUnits(program, from, to) {
   for (const [loc, day] of SLOTS) {
     if (loc === 'home' && !program.home) continue;
     p = withProgramList(p, day, loc, programList(program, day, loc)
-      .map((ex) => ({ ...ex, increment: convertIncrement(ex.increment, from, to) })));
+      .map((ex) => ({
+        ...ex,
+        increment: convertIncrement(ex.increment, from, to),
+        ...(ex.startWeight ? { startWeight: from === to ? ex.startWeight : clean(roundTo(convertWeight(ex.startWeight, from, to), to === 'kg' ? 0.5 : 1)) } : {}),
+      })));
   }
   return p;
 }
@@ -519,7 +524,9 @@ export function fmtNum(n) {
 }
 
 /** ' s' for timed holds, ' m' for carries, '' for reps. */
-export const measureUnit = (ex) => (ex?.measure === 'time' ? ' s' : ex?.measure === 'distance' ? ' m' : '');
+export const measureUnit = (ex) => (ex?.measure === 'time' ? ' s' : ex?.measure === 'distance' ? ` ${distUnit(ex)}` : '');
+/** A distance exercise's unit: meters unless the exercise says yards (`distUnit: 'yd'`). */
+export const distUnit = (ex) => (ex?.distUnit === 'yd' ? 'yd' : 'm');
 
 /** "90 lb — 12, 11, 10", "90 lb × 12, 11 · 85 lb × 10", "30, 30 s/side", "notch 14 — 15, 15" */
 export function formatSets(sets, unit, ex = {}) {

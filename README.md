@@ -1,6 +1,6 @@
 # Gym Tracker
 
-An offline-first phone app for three full-body workouts each week. Each gym or home session has up to five exercises, including shoulder control and lumbar stability. Workouts and optional symptom check-ins stay on the device.
+An offline-first phone app for three full-body workouts each week. Each gym or home session has up to five exercises: the physical therapist's upper-body work plus a lower-body lift. Workouts and optional symptom check-ins stay on the device.
 
 The plan itself is in [docs/training-plan.md](docs/training-plan.md).
 
@@ -20,7 +20,7 @@ app/                    ← the deployable static site
   js/seed.js            three-day gym and home program + settings
   js/plan.js            the training plan: plan week, week rules, flare, shoulder rule, weekly progress, volume
   js/report.js          the weekly check-in report (Markdown)
-  js/programs/          earlier programs, frozen (paired-2026-10.js, straight-sets-2026-11.js)
+  js/programs/          earlier programs, frozen (paired, straight sets, Phase 1, five-exercise MWF)
   js/updates.js         one-time program updates for existing installs
   js/logic.js           pure logic: nextDay, suggestWeight, pairs, deloadStatus, …
   js/backup.js          pure export/import planning + CSV
@@ -77,8 +77,8 @@ iOS can delete website data for sites that go unused. Installing to the Home Scr
 - **Shoulder and back check-in**. Morning scores, pinch and night pain are optional. Shoulder flags pause upper-body load increases. Previous cardio records remain in old backups.
 - **Workout logging**. The first unfinished exercise opens automatically. Completing a set records its displayed reps and starts the rest timer. Exercise options hold set editing, swapping and notes.
 - **Load types**: each exercise is *Weight*, *Dumbbells* (logged per hand, shown as "lb ea"), *Bodyweight* or *Band* (no weight; note the band in the exercise note), or *Bar height* (the weight column holds the notch, e.g. incline push-ups). When every set reaches the top of the range, a band shows **↑ Stronger band**, a bar height **↓ Lower the bar a notch**, and a bodyweight exercise with a range **↑ Harder variation**.
-- **Reps, seconds or meters**: each exercise counts reps, seconds (holds such as side plank) or meters (carries). The −/+ buttons move seconds and meters by 5.
-- **Program updates**: changes to the default program ship as one-time updates (`app/js/updates.js`) that run on launch and show a home-screen notice. Small updates work by exercise id and offer **Undo**; the 3-day redesign replaced the A/B program and has no Undo. The straight-sets update (Nov 2026) replaces the paired program, offers Undo, and saves the paired program under Saved programs. The lower-body + abs update (Nov 2026) rebuilds Mon/Fri at the gym and Wed at home. The Phase 1 update (Nov 2026) replaces the straight-sets program with the plan-driven Phase 1 program, saves the old one under Saved programs and offers Undo; the straight-sets program is frozen in `app/js/programs/straight-sets-2026-11.js`. The Oct 2026 updates build on the frozen paired program in `app/js/programs/paired-2026-10.js`; a snapshot of the app as it was is on the `archive/program-2026-10-paired` branch.
+- **Reps, seconds, meters or yards**: each exercise counts reps, seconds (holds such as dead hangs) or distance (carries, in meters or, with `distUnit: 'yd'`, yards). An exercise's `startWeight` fills in its first session before there's any history. The −/+ buttons move seconds and meters by 5.
+- **Program updates**: changes to the default program ship as one-time updates (`app/js/updates.js`) that run on launch and show a home-screen notice. Small updates work by exercise id and offer **Undo**; the 3-day redesign replaced the A/B program and has no Undo. The straight-sets update (Nov 2026) replaces the paired program, offers Undo, and saves the paired program under Saved programs. The lower-body + abs update (Nov 2026) rebuilds Mon/Fri at the gym and Wed at home. The Phase 1 update (Nov 2026) replaces the straight-sets program with the plan-driven Phase 1 program, saves the old one under Saved programs and offers Undo; the straight-sets program is frozen in `app/js/programs/straight-sets-2026-11.js`. The Oct 2026 updates build on the frozen paired program in `app/js/programs/paired-2026-10.js`; a snapshot of the app as it was is on the `archive/program-2026-10-paired` branch. The PT upper-body update (Dec 2026) replaces the five-exercise MWF program (frozen in `app/js/programs/full-body-mwf-2026-12.js`), saves it under Saved programs and offers Undo.
 - **Saved programs**: **Program → Saved programs** keeps whole programs to switch between. *Restore* saves the current program first (unless it's already saved), converts the saved one to your units, and brings back its own day notes. Exercises keep their ids, so history and progression carry over either way. *Save current program* keeps a copy under a name you choose.
 - **Prefill**: each set's weight comes from last time on the same day if there is one (Monday's leg press is heavier than Friday's), otherwise from the latest session of any day. Reps stay blank; the greyed placeholder shows last time's reps. The first tap on − or + fills that number in.
 - **Double progression**: if every set last time reached `repMax` (with at least the programmed number of sets), weights prefill at `+increment` and an **↑ Add 5 lb** badge appears. Deload sessions don't count as the basis. It's only a prefill, so you can always change it.
