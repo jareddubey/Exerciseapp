@@ -6,7 +6,7 @@ import {
   performedSets, exerciseCatalog, exerciseHistory, convertProgramUnits, makeExerciseId, clean, DAY,
   swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, noIncrement, locationOf,
   slotName, SLOTS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
-  uid, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
+  uid, distUnit, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
 } from './logic.js';
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
@@ -646,14 +646,14 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
   const bw = repsOnly(ex);
   const wUnit = ex.notch ? 'notch' : ex.perHand ? `${unit} ea` : unit;
   const opts = { units: unit, before: session.startedAt, excludeId: session.id, day: session.day };
-  const last = lastFor(e.exerciseId, state.sessions, opts);
+  const last = lastFor(e.exerciseId, state.sessions, { ...opts, target: ex });
   const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn({ before: session.startedAt, excludeId: session.id }) }) : null;
   const rir = ex.rir;
   const prevNote = lastNote(e.exerciseId, state.sessions, opts);
   const inc = ex.notch ? 1 : ex.increment || (unit === 'kg' ? 1.25 : 2.5);
   const repBase = (si) => last?.sets[si]?.reps ?? last?.sets[last.sets.length - 1]?.reps ?? ex.repMax;
   // Reps, seconds (holds) or meters (carries); the stepper moves seconds and meters by 5.
-  const measure = ex.measure === 'time' ? 'Sec' : ex.measure === 'distance' ? 'Meters' : 'Reps';
+  const measure = ex.measure === 'time' ? 'Sec' : ex.measure === 'distance' ? (distUnit(ex) === 'yd' ? 'Yards' : 'Meters') : 'Reps';
   const repStep = ex.measure ? 5 : 1;
   const badge = sug?.increase && !ex.band ? `↑ Add ${fmtNum(ex.increment)} ${wUnit}`
     : !sug?.hitTop || sug.held ? null
@@ -847,9 +847,11 @@ const loadFlags = (load) => ({ bodyweight: load === 'bodyweight', band: load ===
 const loadSelect = (value) => h('select', { class: 'field' },
   LOAD_TYPES.map(([v, label]) => h('option', { value: v, selected: v === value }, label)));
 
-// What each set counts: reps, seconds (holds) or meters (carries). Stored as `measure`.
-const MEASURES = [['reps', 'Reps'], ['time', 'Seconds (holds)'], ['distance', 'Meters (carries)']];
-const MEASURE_WORD = { reps: 'Reps', time: 'Seconds', distance: 'Meters' };
+// What each set counts: reps, seconds (holds), meters or yards (carries).
+// Stored as `measure`, plus `distUnit: 'yd'` for yards.
+const MEASURES = [['reps', 'Reps'], ['time', 'Seconds (holds)'], ['distance', 'Meters (carries)'], ['yards', 'Yards (carries)']];
+const MEASURE_WORD = { reps: 'Reps', time: 'Seconds', distance: 'Meters', yards: 'Yards' };
+const measureOf = (ex) => (ex?.measure === 'distance' && distUnit(ex) === 'yd' ? 'yards' : ex?.measure || 'reps');
 /** Measure select plus the min/max labels that follow it. */
 function measureControls(value) {
   const select = h('select', { class: 'field' },
@@ -863,8 +865,10 @@ function measureControls(value) {
 }
 /** Store the measure on an exercise (absent means reps). */
 function setMeasure(ex, value) {
-  if (value === 'time' || value === 'distance') ex.measure = value;
+  if (value === 'time' || value === 'distance' || value === 'yards') ex.measure = value === 'yards' ? 'distance' : value;
   else delete ex.measure;
+  if (value === 'yards') ex.distUnit = 'yd';
+  else delete ex.distUnit;
   return ex;
 }
 
@@ -885,7 +889,7 @@ function editPanel(session, ei) {
   };
   const perSide = h('input', { type: 'checkbox', checked: !!base.perSide });
   const load = loadSelect(loadOf(base));
-  const meas = measureControls(base.measure || 'reps');
+  const meas = measureControls(measureOf(base));
   const permanent = h('input', { type: 'checkbox' });
 
   async function apply() {
@@ -1060,7 +1064,7 @@ function addPanel(session) {
   const permanent = h('input', { type: 'checkbox' });
 
   async function doAdd() {
-    if (session.entries.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
+    if (session.entries.length >= MAX_EXERCISES) return toast(`${MAX_EXERCISES} exercises per workout.`);
     if (permanent.checked && (!LIFT_DAYS.includes(session.day) || programList(state.program, session.day, loc).length >= MAX_EXERCISES)) {
       return toast('The program is full. Add this exercise to this workout only.');
     }
@@ -1218,7 +1222,7 @@ function viewExercise(id) {
   const weighted = !ex.notch && hist.some((x) => x.top != null);
   const points = hist.map((x) => ({ x: x.date, y: weighted ? x.top : x.sets.reduce((n, s) => n + s.reps, 0) }))
     .filter((p) => p.y != null);
-  const total = ex.measure === 'time' ? 'Total seconds' : ex.measure === 'distance' ? 'Total meters' : 'Total reps';
+  const total = ex.measure === 'time' ? 'Total seconds' : ex.measure === 'distance' ? (distUnit(ex) === 'yd' ? 'Total yards' : 'Total meters') : 'Total reps';
   root.append(h('div', { class: 'card' },
     h('h2', null, weighted ? `Top-set weight (${units()}${ex.perHand ? ' each' : ''})` : total),
     lineChart(points, { label: `${name} progress chart` })));
@@ -1256,7 +1260,7 @@ function viewProgram(loc, day) {
       LIFT_DAYS.map((d) => h('button', { 'aria-pressed': String(d === day), onclick: nav(loc, d) }, dayLabel(d)))));
   if (dayNotes(day).length) root.append(dayNoteEl(dayNotes(day)));
   root.append(h('p', { class: 'muted small' },
-    `Up to five exercises. Weights in ${units()}.`));
+    `Up to ${MAX_EXERCISES} exercises. Weights in ${units()}.`));
 
   const labels = pairLabels(list);
   list.forEach((ex, i) => {
@@ -1371,7 +1375,7 @@ function exerciseForm(loc, day, index, mode) {
   };
   f.perSide = h('input', { type: 'checkbox', checked: !!base.perSide });
   f.load = loadSelect(loadOf(base));
-  const meas = measureControls(base.measure || 'reps');
+  const meas = measureControls(measureOf(base));
 
   // Reuse an existing exercise (shares its history), e.g. biceps curl on both days.
   let reuse = null;
@@ -1442,10 +1446,10 @@ function exerciseForm(loc, day, index, mode) {
     // Keep what the form doesn't show: an edit keeps the exercise's plan tags
     // (muscles, shoulder, rir…) and slot fields; a swap keeps the slot's plan fields.
     const kept = mode === 'edit' ? { ...orig } : reuse?.value ? { ...exerciseDef(reuse.value) } : {};
-    for (const k of ['group', 'measure', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
+    for (const k of ['group', 'measure', 'distUnit', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
     const ex = { ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields };
     const next = [...list];
-    if (mode === 'add' && next.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
+    if (mode === 'add' && next.length >= MAX_EXERCISES) return toast(`${MAX_EXERCISES} exercises per workout.`);
     if (mode === 'add') next.push(ex);
     else next[index] = ex;
     // keep shared exercises (same id on other days) in sync

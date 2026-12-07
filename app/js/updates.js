@@ -15,7 +15,8 @@ import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercise
 import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-10.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
 import { SEED_PROGRAM, DAY_NOTES as PHASE_NOTES } from './programs/phase1-2026-11.js';
-import { SEED_PROGRAM as FULL_BODY, PROGRAM_ID } from './seed.js';
+import { MWF_PROGRAM, MWF_ID, MWF_NOTES } from './programs/full-body-mwf-2026-12.js';
+import { SEED_PROGRAM as PT_PROGRAM, PROGRAM_ID as PT_ID } from './seed.js';
 
 /** 3-day full body + Armor (Oct 2026): replaces an A/B program, gym and home. */
 export function fullBodyUpdate(program) {
@@ -517,9 +518,19 @@ export function phase1Update(program) {
 }
 
 export function simpleWeekUpdate(program) {
-  if (program.id === PROGRAM_ID) return { program, changes: [] };
-  const fresh = convertProgramUnits(structuredClone(FULL_BODY), 'lb', program.unit || 'lb');
+  if (program.id === MWF_ID || program.id === PT_ID) return { program, changes: [] };
+  const fresh = convertProgramUnits(structuredClone(MWF_PROGRAM), 'lb', program.unit || 'lb');
   return { program: fresh, changes: ['Three full-body workouts with five exercises each. Your previous program is saved.'] };
+}
+
+/** PT upper body (Dec 2026): the PT's six upper-body exercises every Mon/Wed/Fri, plus legs. */
+export function ptUpperUpdate(program) {
+  if (program.id === PT_ID) return { program, changes: [] };
+  const fresh = convertProgramUnits(structuredClone(PT_PROGRAM), 'lb', program.unit || 'lb');
+  return {
+    program: fresh,
+    changes: ['Your PT’s upper-body work is in: bottoms-up kettlebell carry, pushdown, chest-supported row, row to external rotation, dead hang and curls, all six every Mon/Wed/Fri, after split squat (Mon), RDL (Wed) or leg press (Fri), with calf raises Mon/Fri. Your previous program is saved.'],
+  };
 }
 
 export const PROGRAM_UPDATES = [
@@ -541,4 +552,6 @@ export const PROGRAM_UPDATES = [
     archive: { name: 'Straight sets: hips, shoulder, muscle (Nov 2026)', notes: STRAIGHT_NOTES } },
   { id: 'simple-mwf-2026-12', title: 'Three-day full body', apply: simpleWeekUpdate, undo: false,
     archive: { name: 'Previous training program', notes: PHASE_NOTES } },
+  { id: 'pt-upper-2026-12', title: 'PT upper body, full body Mon/Wed/Fri', apply: ptUpperUpdate,
+    archive: { name: 'Full body · Mon / Wed / Fri (Dec 2026)', notes: MWF_NOTES } },
 ];
