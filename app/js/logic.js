@@ -208,6 +208,7 @@ export function lastPerformance(exerciseId, sessions, opts = {}) {
       deload: !!s.deload,
       unit: units || s.unit,
       note: entry.note || '',
+      target: entry.target,
       sets: sets.map((x) => ({
         weight: x.weight == null || x.weight === '' ? null : clean(convertWeight(Number(x.weight), s.unit, units || s.unit)),
         reps: Number(x.reps),
@@ -218,13 +219,19 @@ export function lastPerformance(exerciseId, sessions, opts = {}) {
 }
 
 /**
- * Last performance to show and progress from: the most recent on the same day
- * when there is one (an exercise can be heavy on Monday and light on Friday),
- * otherwise the most recent on any day.
+ * Last performance to show and progress from: the most recent on any day when
+ * it had the same rep range as `opts.target` (the same exercise done the same
+ * way three times a week). When the prescription differs (an exercise can be
+ * heavy on Monday and light on Friday), or isn't known, the most recent on the
+ * same day if there is one.
  */
 export function lastFor(exerciseId, sessions, opts = {}) {
-  const { day, ...rest } = opts;
-  return (day && lastPerformance(exerciseId, sessions, { ...rest, day })) || lastPerformance(exerciseId, sessions, rest);
+  const { day, target, ...rest } = opts;
+  const any = lastPerformance(exerciseId, sessions, rest);
+  if (!day || !any || any.day === day) return any;
+  const t = any.target;
+  if (target && t && t.repMin === target.repMin && t.repMax === target.repMax) return any;
+  return lastPerformance(exerciseId, sessions, { ...rest, day }) || any;
 }
 
 /** Most recent non-empty note for an exercise. */
@@ -261,7 +268,7 @@ export function topWeight(sets) {
  */
 export function suggestWeight(exercise, sessions, opts = {}) {
   const units = opts.units || 'lb';
-  const last = lastFor(exercise.id, sessions, { ...opts, units, skipDeload: true });
+  const last = lastFor(exercise.id, sessions, { ...opts, units, skipDeload: true, target: exercise });
   if (!last) return { weight: null, increase: false, hitTop: false, lastWeight: null, last, held: null };
   const hitTop =
     last.sets.length >= exercise.sets && last.sets.every((s) => s.reps >= exercise.repMax);

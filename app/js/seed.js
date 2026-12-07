@@ -1,10 +1,11 @@
 // Mon/Wed/Fri full body built around the PT's upper-body work (Dec 2026):
 // bottoms-up kettlebell carry, cable pushdown, chest-supported row, row to
-// external rotation, dead hang and curls, each on one or two days, plus
-// split squat, kickstand RDL, leg press and calf raises. The program before it
+// external rotation, dead hang and curls, all six every session (3x a week),
+// after one lower-body lift a day (split squat, kickstand RDL, leg press) and
+// calf raises Mon/Fri. The program before it
 // is frozen in programs/full-body-mwf-2026-12.js.
 // Reuse exercise ids so past sets still supply the next workout's weights.
-export const MAX_EXERCISES = 5;
+export const MAX_EXERCISES = 8;
 export const PROGRAM_ID = 'full-body-mwf-pt-2026-12';
 const p = (exercise, sets, repMin, repMax, restSec) => ({ ...exercise, sets, repMin, repMax, restSec });
 
@@ -27,13 +28,13 @@ const DEAD_HANG = { id: 'dead_hang', name: 'Dead hang', increment: 0, bodyweight
 const KB_CARRY = { id: 'bottoms_up_kb_carry', name: 'Bottoms-up kettlebell carry', increment: 4, startWeight: 12, perSide: true, measure: 'distance', distUnit: 'yd', muscles: ['post_cuff'], shoulder: 'rehab', cue: 'Kettlebell held upside down, bell up · walk slowly and keep it balanced' };
 
 function week(squat, rowER, pushdown) {
+  // The PT's six, in the same order every session.
+  const pt = [p(ROW, 3, 10, 12, 75), p(rowER, 3, 10, 12, 60), p(pushdown, 3, 10, 12, 60),
+    p(CURL, 3, 10, 10, 60), p(DEAD_HANG, 3, 10, 10, 60), p(KB_CARRY, 3, 10, 10, 60)];
   return {
-    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), p(ROW, 3, 10, 12, 75), p(rowER, 3, 10, 12, 60),
-      p(CALF, 3, 12, 15, 45), p(KB_CARRY, 3, 10, 10, 60)],
-    wed: [p(KICKSTAND, 3, 8, 10, 90), p(ROW, 3, 10, 12, 75), p(pushdown, 3, 10, 12, 60),
-      p(CURL, 3, 10, 10, 60), p(DEAD_HANG, 3, 10, 10, 60)],
-    fri: [p(squat, 3, 8, 12, 120), p(rowER, 3, 10, 12, 60), p(DEAD_HANG, 3, 10, 10, 60),
-      p(CALF, 3, 12, 15, 45), p(KB_CARRY, 3, 10, 10, 60)],
+    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), ...pt, p(CALF, 3, 12, 15, 45)],
+    wed: [p(KICKSTAND, 3, 8, 10, 90), ...pt],
+    fri: [p(squat, 3, 8, 12, 120), ...pt, p(CALF, 3, 12, 15, 45)],
     armor: [], // Older backup readers require this slot.
   };
 }

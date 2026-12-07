@@ -1,6 +1,6 @@
 # Gym Tracker
 
-An offline-first phone app for three full-body workouts each week. Each gym or home session has up to five exercises: the physical therapist's upper-body work plus a lower-body lift. Workouts and optional symptom check-ins stay on the device.
+An offline-first phone app for three full-body workouts each week. Each gym or home session has the physical therapist's six upper-body exercises plus a lower-body lift, up to eight exercises. Workouts and optional symptom check-ins stay on the device.
 
 The plan itself is in [docs/training-plan.md](docs/training-plan.md).
 
@@ -73,7 +73,7 @@ iOS can delete website data for sites that go unused. Installing to the Home Scr
 
 ## How it works
 
-- **Schedule**. Start the next Monday, Wednesday or Friday workout, or choose a different day. Gym and Home share the five-exercise limit. See [the training plan](docs/training-plan.md).
+- **Schedule**. Start the next Monday, Wednesday or Friday workout, or choose a different day. Gym and Home share the eight-exercise limit (`MAX_EXERCISES`). See [the training plan](docs/training-plan.md).
 - **Shoulder and back check-in**. Morning scores, pinch and night pain are optional. Shoulder flags pause upper-body load increases. Previous cardio records remain in old backups.
 - **Workout logging**. The first unfinished exercise opens automatically. Completing a set records its displayed reps and starts the rest timer. Exercise options hold set editing, swapping and notes.
 - **Load types**: each exercise is *Weight*, *Dumbbells* (logged per hand, shown as "lb ea"), *Bodyweight* or *Band* (no weight; note the band in the exercise note), or *Bar height* (the weight column holds the notch, e.g. incline push-ups). When every set reaches the top of the range, a band shows **↑ Stronger band**, a bar height **↓ Lower the bar a notch**, and a bodyweight exercise with a range **↑ Harder variation**.

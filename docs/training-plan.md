@@ -1,12 +1,21 @@
 # Three-day full body with PT upper-body work
 
-Train on Monday, Wednesday and Friday, up to five exercises a session. The upper-body work is the PT's program: bottoms-up kettlebell carry, cable triceps pushdown, chest-supported row, row to external rotation, dead hang and DB curl. Each is on one or two days a week. Every day also has a lower-body lift. Off-day isometrics and light supine flies from the PT aren't tracked in the app.
+Train on Monday, Wednesday and Friday. Every session starts with one lower-body lift, then the PT's six upper-body exercises (three times a week), with calf raises on Monday and Friday: seven or eight exercises a session. Off-day isometrics and light supine flies from the PT aren't tracked in the app.
 
-| Day | Lower body | Upper body (PT) | Also |
-| --- | --- | --- | --- |
-| Monday | Split squat 3 × 8–10/side | Chest-supported row 3 × 10–12 · Row to external rotation 3 × 10–12 | Calf raise 3 × 12–15 · Bottoms-up KB carry 3 × 10 yd/side |
-| Wednesday | Kickstand RDL 3 × 8–10/side | Chest-supported row 3 × 10–12 · Triceps pushdown 3 × 10–12 · DB curl 3 × 10 | Dead hang 3 × 10 s |
-| Friday | Leg press 3 × 8–12 | Row to external rotation 3 × 10–12 · Dead hang 3 × 10 s | Calf raise 3 × 12–15 · Bottoms-up KB carry 3 × 10 yd/side |
+| Day | Lower body | Also |
+| --- | --- | --- |
+| Monday | Split squat 3 × 8–10/side | Calf raise 3 × 12–15 |
+| Wednesday | Kickstand RDL 3 × 8–10/side | |
+| Friday | Leg press 3 × 8–12 | Calf raise 3 × 12–15 |
+
+PT upper body, every session in this order:
+
+1. Chest-supported row 3 × 10–12
+2. Row to external rotation 3 × 10–12
+3. Cable triceps pushdown 3 × 10–12
+4. DB curl 3 × 10
+5. Dead hang 3 × 10 s
+6. Bottoms-up kettlebell carry 3 × 10 yd/side
 
 The bottoms-up carry starts at a 12 lb kettlebell. After the first session, the app suggests weights from your history.
 

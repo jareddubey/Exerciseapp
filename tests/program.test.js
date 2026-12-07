@@ -194,7 +194,7 @@ test('frozen five-exercise MWF program still covers full body, shoulder and trun
   assert.equal(simpleWeekUpdate(CURRENT).program, CURRENT, 'does not undo the PT update');
 });
 
-test('PT program: every PT upper-body exercise each week, legs every day, at most five a day', () => {
+test('PT program: all six PT upper-body exercises every Mon/Wed/Fri, after a leg lift', () => {
   const PT = { 'Bottoms-up kettlebell carry': [10, 10], 'triceps pushdown': [10, 12], 'Chest-supported': [10, 12],
     'row to external rotation': [10, 12], 'Dead hang': [10, 10], 'DB curl': [10, 10] };
   for (const loc of ['gym', 'home']) {
@@ -202,13 +202,14 @@ test('PT program: every PT upper-body exercise each week, legs every day, at mos
     const on = (re) => LIFT_DAYS.filter((d) => days[d].some((ex) => re.test(ex.name)));
     for (const d of LIFT_DAYS) {
       assert.ok(days[d].length <= MAX_EXERCISES, `${loc} ${d}`);
+      assert.ok(days[d][0].muscles.some((m) => ['quads', 'hamstrings', 'glutes'].includes(m)), `${loc} ${d} starts with legs`);
       assert.equal(new Set(days[d].map((ex) => ex.id)).size, days[d].length);
       assert.ok(days[d].some((ex) => ex.muscles.some((m) => ['quads', 'hamstrings', 'glutes'].includes(m))), `${loc} ${d} has legs`);
       assert.ok(days[d].some((ex) => ex.shoulder), `${loc} ${d} has upper body`);
     }
     for (const [name, [lo, hi]] of Object.entries(PT)) {
+      assert.deepEqual(on(new RegExp(name)), LIFT_DAYS, `${loc}: ${name} 3x a week`);
       const hits = LIFT_DAYS.flatMap((d) => days[d].filter((ex) => ex.name.includes(name)));
-      assert.ok(hits.length >= 1, `${loc}: ${name}`);
       for (const ex of hits) assert.deepEqual([ex.sets, ex.repMin, ex.repMax], [3, lo, hi], `${loc}: ${name}`);
     }
     assert.deepEqual(on(/Split squat/), ['mon']);

@@ -646,7 +646,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
   const bw = repsOnly(ex);
   const wUnit = ex.notch ? 'notch' : ex.perHand ? `${unit} ea` : unit;
   const opts = { units: unit, before: session.startedAt, excludeId: session.id, day: session.day };
-  const last = lastFor(e.exerciseId, state.sessions, opts);
+  const last = lastFor(e.exerciseId, state.sessions, { ...opts, target: ex });
   const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn({ before: session.startedAt, excludeId: session.id }) }) : null;
   const rir = ex.rir;
   const prevNote = lastNote(e.exerciseId, state.sessions, opts);
@@ -1064,7 +1064,7 @@ function addPanel(session) {
   const permanent = h('input', { type: 'checkbox' });
 
   async function doAdd() {
-    if (session.entries.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
+    if (session.entries.length >= MAX_EXERCISES) return toast(`${MAX_EXERCISES} exercises per workout.`);
     if (permanent.checked && (!LIFT_DAYS.includes(session.day) || programList(state.program, session.day, loc).length >= MAX_EXERCISES)) {
       return toast('The program is full. Add this exercise to this workout only.');
     }
@@ -1260,7 +1260,7 @@ function viewProgram(loc, day) {
       LIFT_DAYS.map((d) => h('button', { 'aria-pressed': String(d === day), onclick: nav(loc, d) }, dayLabel(d)))));
   if (dayNotes(day).length) root.append(dayNoteEl(dayNotes(day)));
   root.append(h('p', { class: 'muted small' },
-    `Up to five exercises. Weights in ${units()}.`));
+    `Up to ${MAX_EXERCISES} exercises. Weights in ${units()}.`));
 
   const labels = pairLabels(list);
   list.forEach((ex, i) => {
@@ -1449,7 +1449,7 @@ function exerciseForm(loc, day, index, mode) {
     for (const k of ['group', 'measure', 'distUnit', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
     const ex = { ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields };
     const next = [...list];
-    if (mode === 'add' && next.length >= MAX_EXERCISES) return toast('Five exercises per workout.');
+    if (mode === 'add' && next.length >= MAX_EXERCISES) return toast(`${MAX_EXERCISES} exercises per workout.`);
     if (mode === 'add') next.push(ex);
     else next[index] = ex;
     // keep shared exercises (same id on other days) in sync

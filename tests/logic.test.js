@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  nextDay, suggestWeight, prefillWeights, lastPerformance, lastNote, deloadStatus,
+  nextDay, suggestWeight, prefillWeights, lastFor, lastPerformance, lastNote, deloadStatus,
   sessionsThisWeek, backupStatus, newSession, targetSets, formatSets, formatTarget,
   convertIncrement, makeExerciseId, exerciseHistory, WEEK, DAY,
 } from '../app/js/logic.js';
@@ -91,6 +91,21 @@ test('suggestWeight: uses most recent session only', () => {
   const r = suggestWeight(press, s);
   assert.equal(r.weight, 95);
   assert.equal(r.increase, false);
+});
+
+test('lastFor: same rep range on another day → most recent; different range → same day', () => {
+  const withTarget = (x, t) => ({ ...x, entries: x.entries.map((e) => ({ ...e, target: t })) });
+  const same = { ...press, repMin: 10, repMax: 12 };
+  const mon = withTarget(sess('mon', T0, { chest_press: [[90, 12], [90, 12], [90, 12]] }), same);
+  const wed = withTarget(sess('wed', T0 + 2 * DAY, { chest_press: [[95, 12], [95, 12], [95, 12]] }), same);
+  // 3x a week, same prescription: Monday progresses from Wednesday.
+  assert.equal(lastFor('chest_press', [mon, wed], { day: 'mon', target: same }).sets[0].weight, 95);
+  assert.equal(suggestWeight(same, [mon, wed], { day: 'mon' }).weight, 100);
+  // Heavy Wednesday, light Monday: Monday keeps its own history.
+  const heavy = withTarget(sess('wed', T0 + 2 * DAY, { chest_press: [[120, 8], [120, 8], [120, 8]] }), { ...press, repMin: 6, repMax: 8 });
+  assert.equal(lastFor('chest_press', [mon, heavy], { day: 'mon', target: same }).sets[0].weight, 90);
+  // No target known (old sessions): same day as before.
+  assert.equal(lastFor('chest_press', [mon, sess('wed', T0 + 2 * DAY, { chest_press: [[95, 12]] })], { day: 'mon', target: same }).sets[0].weight, 90);
 });
 
 test('suggestWeight: biceps curl history is shared across days', () => {

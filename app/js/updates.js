@@ -523,13 +523,13 @@ export function simpleWeekUpdate(program) {
   return { program: fresh, changes: ['Three full-body workouts with five exercises each. Your previous program is saved.'] };
 }
 
-/** PT upper body (Dec 2026): the PT's six upper-body exercises across Mon/Wed/Fri, plus legs. */
+/** PT upper body (Dec 2026): the PT's six upper-body exercises every Mon/Wed/Fri, plus legs. */
 export function ptUpperUpdate(program) {
   if (program.id === PT_ID) return { program, changes: [] };
   const fresh = convertProgramUnits(structuredClone(PT_PROGRAM), 'lb', program.unit || 'lb');
   return {
     program: fresh,
-    changes: ['Your PT’s upper-body work is in: bottoms-up kettlebell carry, pushdown, chest-supported row, row to external rotation, dead hang and curls, plus split squat (Mon), RDL (Wed), leg press (Fri) and calf raises (Mon/Fri). Still five exercises a day. Your previous program is saved.'],
+    changes: ['Your PT’s upper-body work is in: bottoms-up kettlebell carry, pushdown, chest-supported row, row to external rotation, dead hang and curls, all six every Mon/Wed/Fri, after split squat (Mon), RDL (Wed) or leg press (Fri), with calf raises Mon/Fri. Your previous program is saved.'],
   };
 }
 
