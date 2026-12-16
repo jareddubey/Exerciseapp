@@ -199,10 +199,15 @@ const rest = (() => {
     const hdr = document.querySelector('.top');
     const hdrH = hdr ? hdr.offsetHeight : 0;
     const off = window.visualViewport ? Math.max(0, visualViewport.offsetTop - hdrH) : 0;
-    root.setProperty('--hdr-h', `${hdrH}px`);
-    root.setProperty('--rest-h', bar.classList.contains('show') ? `${bar.offsetHeight}px` : '0px');
-    bar.style.transform = off ? `translateY(${off}px)` : '';
-    bar.classList.toggle('floating', off > 0);
+    // Only write what changed: this runs every second while the rest timer
+    // counts, and a page-wide style change makes iOS re-scroll around a
+    // focused input (the page jumped while entering reps).
+    const set = (k, v) => { if (root.getPropertyValue(k) !== v) root.setProperty(k, v); };
+    set('--hdr-h', `${hdrH}px`);
+    set('--rest-h', bar.classList.contains('show') ? `${bar.offsetHeight}px` : '0px');
+    const tf = off ? `translateY(${off}px)` : '';
+    if (bar.style.transform !== tf) bar.style.transform = tf;
+    if (bar.classList.contains('floating') !== off > 0) bar.classList.toggle('floating', off > 0);
   }
   window.visualViewport?.addEventListener('resize', position);
   window.visualViewport?.addEventListener('scroll', position);
@@ -579,7 +584,10 @@ function viewSession(session) {
   const updateProgress = () => {
     const done = session.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
     const total = session.entries.reduce((n, e) => n + e.sets.length, 0);
-    progress.textContent = `${fmtDate(session.startedAt)} · ${done}/${total} sets${session.deload ? ' · deload' : ''}`;
+    const text = `${fmtDate(session.startedAt)} · ${done}/${total} sets${session.deload ? ' · deload' : ''}`;
+    // Typing reps or a weight leaves the header alone: iOS re-scrolls the page
+    // around the focused box when layout above it changes.
+    if (progress.textContent !== text) progress.textContent = text;
   };
   updateProgress();
   const save = () => { autosave(session); updateProgress(); };

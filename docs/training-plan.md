@@ -1,12 +1,12 @@
 # Three-day full body with PT upper-body work
 
-Train on Monday, Wednesday and Friday. Every session starts with one lower-body lift, then the PT's six upper-body exercises (three times a week), with calf raises on Monday and Friday: seven or eight exercises a session. Off-day isometrics and light supine flies from the PT aren't tracked in the app.
+Train on Monday, Wednesday and Friday. Every session starts with one lower-body lift, then the PT's six upper-body exercises (three times a week), with calf raises on Monday and Friday and a suitcase carry to finish: eight or nine exercises a session. Off-day isometrics and light supine flies from the PT aren't tracked in the app.
 
 | Day | Lower body | Also |
 | --- | --- | --- |
-| Monday | Split squat 3 × 8–10/side | Calf raise 3 × 12–15 |
-| Wednesday | Kickstand RDL 3 × 8–10/side | |
-| Friday | Leg press 3 × 8–12 | Calf raise 3 × 12–15 |
+| Monday | Split squat 3 × 8–10/side | Calf raise 3 × 12–15 · Suitcase carry 3 × 30 m/side |
+| Wednesday | Kickstand RDL 3 × 8–10/side | Suitcase carry 3 × 30 m/side |
+| Friday | Leg press 3 × 8–12 | Calf raise 3 × 12–15 · Suitcase carry 3 × 30 m/side |
 
 PT upper body, every session in this order:
 

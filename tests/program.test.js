@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, newSession, notesFor,
-  updateEverywhere, formatTarget,
+  updateEverywhere, formatTarget, withProgramList,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
-import { phase1Update, fullBodyUpdate, simpleWeekUpdate, ptUpperUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
+import { phase1Update, fullBodyUpdate, simpleWeekUpdate, ptUpperUpdate, suitcaseCarryUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
 import { MWF_PROGRAM } from '../app/js/programs/full-body-mwf-2026-12.js';
 import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES } from '../app/js/programs/phase1-2026-11.js';
 import { DEFAULT_SETTINGS, SEED_PROGRAM as CURRENT, MAX_EXERCISES } from '../app/js/seed.js';
@@ -231,7 +231,7 @@ test('PT update: replaces the MWF program in its unit, keeps ids, saves the old 
   const carry = programList(r.program, 'fri', 'home').find((ex) => ex.id === 'bottoms_up_kb_carry');
   assert.equal(carry.startWeight, 5.5, '12 lb in kg');
   assert.equal(ptUpperUpdate(r.program).program, r.program, 'idempotent');
-  const u = PROGRAM_UPDATES.at(-1);
+  const u = PROGRAM_UPDATES.find((x) => x.id === 'pt-upper-2026-12');
   assert.equal(u.apply, ptUpperUpdate);
   assert.notEqual(u.undo, false);
   assert.ok(u.archive.name);
@@ -240,4 +240,30 @@ test('PT update: replaces the MWF program in its unit, keeps ids, saves the old 
     'cable_row_er', 'band_row_er', 'tri_pushdown', 'band_pushdown', 'standing_bicep_curl']) {
     assert.ok(allProgramExercises(CURRENT).some((x) => x.id === id), id);
   }
+});
+
+test('suitcase carry update: appended to Mon/Wed/Fri gym and home, keeping edits; idempotent', () => {
+  // The PT program as deployed before this update, with an edit of the user's.
+  const without = (list) => list.filter((ex) => ex.id !== 'suitcase_carry');
+  let deployed = { ...structuredClone(CURRENT), unit: 'kg' };
+  for (const [loc, day] of SLOTS) deployed = withProgramList(deployed, day, loc, without(programList(deployed, day, loc)));
+  deployed = withProgramList(deployed, 'wed', 'gym', programList(deployed, 'wed', 'gym').map((ex) => (ex.id === 'dead_hang' ? { ...ex, repMax: 20 } : ex)));
+  const r = suitcaseCarryUpdate(deployed);
+  assert.equal(r.changes.length, 1);
+  for (const loc of ['gym', 'home']) {
+    for (const day of LIFT_DAYS) {
+      const list = programList(r.program, day, loc);
+      assert.equal(list.at(-1).id, 'suitcase_carry', `${loc} ${day} ends with the carry`);
+      assert.equal(list.filter((ex) => ex.id === 'suitcase_carry').length, 1);
+      assert.ok(list.length <= MAX_EXERCISES);
+      assert.deepEqual(list.slice(0, -1), programList(deployed, day, loc), `${loc} ${day}: rest unchanged`);
+    }
+  }
+  assert.equal(programList(r.program, 'wed', 'gym').find((ex) => ex.id === 'dead_hang').repMax, 20, 'user edit kept');
+  assert.equal(programList(r.program, 'mon', 'gym').at(-1).increment, 2.5, 'increment in kg');
+  assert.deepEqual(suitcaseCarryUpdate(r.program).changes, [], 'idempotent');
+  assert.deepEqual(suitcaseCarryUpdate(CURRENT).changes, [], 'no-op on the seed');
+  const u = PROGRAM_UPDATES.at(-1);
+  assert.equal(u.apply, suitcaseCarryUpdate);
+  assert.notEqual(u.undo, false);
 });
