@@ -16,7 +16,7 @@ import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-1
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
 import { SEED_PROGRAM, DAY_NOTES as PHASE_NOTES } from './programs/phase1-2026-11.js';
 import { MWF_PROGRAM, MWF_ID, MWF_NOTES } from './programs/full-body-mwf-2026-12.js';
-import { SEED_PROGRAM as PT_PROGRAM, PROGRAM_ID as PT_ID } from './seed.js';
+import { SEED_PROGRAM as PT_PROGRAM, PROGRAM_ID as PT_ID, SUITCASE } from './seed.js';
 
 /** 3-day full body + Armor (Oct 2026): replaces an A/B program, gym and home. */
 export function fullBodyUpdate(program) {
@@ -533,6 +533,24 @@ export function ptUpperUpdate(program) {
   };
 }
 
+/** Suitcase carry (Dec 2026): appended to every Mon/Wed/Fri, gym and home; the rest of the program is kept. */
+export function suitcaseCarryUpdate(program) {
+  let p = program;
+  let changed = false;
+  for (const loc of ['gym', 'home']) {
+    if (loc === 'home' && !p.home) continue;
+    for (const day of ['mon', 'wed', 'fri']) {
+      const list = programList(p, day, loc);
+      if (list.some((ex) => ex.id === SUITCASE.id)) continue;
+      p = withProgramList(p, day, loc, [...list, { ...SUITCASE, increment: convertIncrement(SUITCASE.increment, 'lb', p.unit || 'lb') }]);
+      changed = true;
+    }
+  }
+  return changed
+    ? { program: p, changes: ['Suitcase carry 3 × 30 m/side added to the end of Monday, Wednesday and Friday, at the gym and at home'] }
+    : { program, changes: [] };
+}
+
 export const PROGRAM_UPDATES = [
   { id: 'full-body-3day-2026-10', title: '3-day full body + Armor', apply: fullBodyUpdate, undo: false },
   { id: 'cuff-straight-arm-2026-10', title: 'Shoulder superset cue', apply: cuffCueUpdate },
@@ -554,4 +572,5 @@ export const PROGRAM_UPDATES = [
     archive: { name: 'Previous training program', notes: PHASE_NOTES } },
   { id: 'pt-upper-2026-12', title: 'PT upper body, full body Mon/Wed/Fri', apply: ptUpperUpdate,
     archive: { name: 'Full body · Mon / Wed / Fri (Dec 2026)', notes: MWF_NOTES } },
+  { id: 'suitcase-carry-2026-12', title: 'Suitcase carry Mon/Wed/Fri', apply: suitcaseCarryUpdate },
 ];

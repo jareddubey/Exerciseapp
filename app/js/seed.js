@@ -2,10 +2,10 @@
 // bottoms-up kettlebell carry, cable pushdown, chest-supported row, row to
 // external rotation, dead hang and curls, all six every session (3x a week),
 // after one lower-body lift a day (split squat, kickstand RDL, leg press) and
-// calf raises Mon/Fri. The program before it
+// calf raises Mon/Fri, and a suitcase carry to finish every session. The program before it
 // is frozen in programs/full-body-mwf-2026-12.js.
 // Reuse exercise ids so past sets still supply the next workout's weights.
-export const MAX_EXERCISES = 8;
+export const MAX_EXERCISES = 9;
 export const PROGRAM_ID = 'full-body-mwf-pt-2026-12';
 const p = (exercise, sets, repMin, repMax, restSec) => ({ ...exercise, sets, repMin, repMax, restSec });
 
@@ -25,16 +25,21 @@ const BAND_PUSHDOWN = { id: 'band_pushdown', name: 'Band triceps pushdown', incr
 const CURL = { id: 'standing_bicep_curl', name: 'DB curl', increment: 5, perHand: true, muscles: ['biceps'], shoulder: 'load', rir: '2', cue: 'Elbows at your sides' };
 const DEAD_HANG = { id: 'dead_hang', name: 'Dead hang', increment: 0, bodyweight: true, measure: 'time', muscles: ['back'], shoulder: 'rehab', cue: 'Feet on the floor or a box to take some weight if needed' };
 // startWeight seeds the first session; after that, history sets the weight.
+// Same id as the earlier programs' suitcase carry, so its history (in meters) carries over.
+export const SUITCASE_CARRY = { id: 'suitcase_carry', name: 'Suitcase carry', increment: 5, perHand: true, perSide: true, measure: 'distance', muscles: ['core'], cue: 'One DB at your side · stand tall, no lean, slow steps' };
 const KB_CARRY = { id: 'bottoms_up_kb_carry', name: 'Bottoms-up kettlebell carry', increment: 4, startWeight: 12, perSide: true, measure: 'distance', distUnit: 'yd', muscles: ['post_cuff'], shoulder: 'rehab', cue: 'Kettlebell held upside down, bell up · walk slowly and keep it balanced' };
+
+export const SUITCASE = p(SUITCASE_CARRY, 3, 30, 30, 60);
+const suitcase = SUITCASE;
 
 function week(squat, rowER, pushdown) {
   // The PT's six, in the same order every session.
   const pt = [p(ROW, 3, 10, 12, 75), p(rowER, 3, 10, 12, 60), p(pushdown, 3, 10, 12, 60),
     p(CURL, 3, 10, 10, 60), p(DEAD_HANG, 3, 10, 10, 60), p(KB_CARRY, 3, 10, 10, 60)];
   return {
-    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), ...pt, p(CALF, 3, 12, 15, 45)],
-    wed: [p(KICKSTAND, 3, 8, 10, 90), ...pt],
-    fri: [p(squat, 3, 8, 12, 120), ...pt, p(CALF, 3, 12, 15, 45)],
+    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), ...pt, p(CALF, 3, 12, 15, 45), suitcase],
+    wed: [p(KICKSTAND, 3, 8, 10, 90), ...pt, suitcase],
+    fri: [p(squat, 3, 8, 12, 120), ...pt, p(CALF, 3, 12, 15, 45), suitcase],
     armor: [], // Older backup readers require this slot.
   };
 }
