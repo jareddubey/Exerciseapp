@@ -1,8 +1,9 @@
 // Mon/Wed/Fri full body built around the PT's upper-body work (Dec 2026):
 // bottoms-up kettlebell carry, cable pushdown, chest-supported row, row to
-// external rotation, dead hang and curls, all six every session (3x a week),
-// after one lower-body lift a day (split squat, kickstand RDL, leg press) and
-// calf raises Mon/Fri, and a suitcase carry to finish every session. The program before it
+// external rotation, dead hang and curls, after one lower-body lift a day
+// (split squat, kickstand RDL, leg press). Row, row to ER, pushdown and dead
+// hang every session; curls and the bottoms-up carry Mon/Fri (the biceps didn't
+// tolerate 3x a week), with calf raises; Wednesday ends with a suitcase carry. The program before it
 // is frozen in programs/full-body-mwf-2026-12.js.
 // Reuse exercise ids so past sets still supply the next workout's weights.
 export const MAX_EXERCISES = 9;
@@ -33,13 +34,16 @@ export const SUITCASE = p(SUITCASE_CARRY, 3, 30, 30, 60);
 const suitcase = SUITCASE;
 
 function week(squat, rowER, pushdown) {
-  // The PT's six, in the same order every session.
-  const pt = [p(ROW, 3, 10, 12, 75), p(rowER, 3, 10, 12, 60), p(pushdown, 3, 10, 12, 60),
-    p(CURL, 3, 10, 10, 60), p(DEAD_HANG, 3, 10, 10, 60), p(KB_CARRY, 3, 10, 10, 60)];
+  // The PT's exercises, in the same order every session.
+  const pulls = [p(ROW, 3, 10, 12, 75), p(rowER, 3, 10, 12, 60), p(pushdown, 3, 10, 12, 60)];
+  const curl = p(CURL, 3, 10, 10, 60);
+  const hang = p(DEAD_HANG, 3, 10, 10, 60);
+  const kbCarry = p(KB_CARRY, 3, 10, 10, 60);
+  const calf = p(CALF, 3, 12, 15, 45);
   return {
-    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), ...pt, p(CALF, 3, 12, 15, 45), suitcase],
-    wed: [p(KICKSTAND, 3, 8, 10, 90), ...pt, suitcase],
-    fri: [p(squat, 3, 8, 12, 120), ...pt, p(CALF, 3, 12, 15, 45), suitcase],
+    mon: [p(SPLIT_SQUAT, 3, 8, 10, 90), ...pulls, curl, hang, kbCarry, calf],
+    wed: [p(KICKSTAND, 3, 8, 10, 90), ...pulls, hang, suitcase],
+    fri: [p(squat, 3, 8, 12, 120), ...pulls, curl, hang, kbCarry, calf],
     armor: [], // Older backup readers require this slot.
   };
 }

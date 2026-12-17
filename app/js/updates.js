@@ -533,12 +533,17 @@ export function ptUpperUpdate(program) {
   };
 }
 
-/** Suitcase carry (Dec 2026): appended to every Mon/Wed/Fri, gym and home; the rest of the program is kept. */
+/**
+ * Suitcase carry (Dec 2026): appended to every Mon/Wed/Fri, gym and home; the
+ * rest of the program is kept. A location that already has one on any day
+ * (the current seed has it on Wednesday) is left alone.
+ */
 export function suitcaseCarryUpdate(program) {
   let p = program;
   let changed = false;
   for (const loc of ['gym', 'home']) {
     if (loc === 'home' && !p.home) continue;
+    if (['mon', 'wed', 'fri'].some((day) => programList(p, day, loc).some((ex) => ex.id === SUITCASE.id))) continue;
     for (const day of ['mon', 'wed', 'fri']) {
       const list = programList(p, day, loc);
       if (list.some((ex) => ex.id === SUITCASE.id)) continue;
@@ -548,6 +553,35 @@ export function suitcaseCarryUpdate(program) {
   }
   return changed
     ? { program: p, changes: ['Suitcase carry 3 × 30 m/side added to the end of Monday, Wednesday and Friday, at the gym and at home'] }
+    : { program, changes: [] };
+}
+
+/**
+ * One carry a session, curls twice a week (Dec 2026): Wednesday drops the
+ * curls and the bottoms-up carry and keeps the suitcase carry; Monday and
+ * Friday drop the suitcase carry. Removes only those, so other edits are kept.
+ */
+const CURL_ID = 'standing_bicep_curl';
+const KB_CARRY_ID = 'bottoms_up_kb_carry';
+export function carriesCurlsUpdate(program) {
+  let p = program;
+  let changed = false;
+  for (const loc of ['gym', 'home']) {
+    if (loc === 'home' && !p.home) continue;
+    for (const day of ['mon', 'wed', 'fri']) {
+      const list = programList(p, day, loc);
+      const drop = day === 'wed' ? [CURL_ID, KB_CARRY_ID] : [SUITCASE.id];
+      let next = list.filter((ex) => !drop.includes(ex.id));
+      if (day === 'wed' && !next.some((ex) => ex.id === SUITCASE.id)) {
+        next = [...next, { ...SUITCASE, increment: convertIncrement(SUITCASE.increment, 'lb', p.unit || 'lb') }];
+      }
+      if (next.length === list.length && next.every((ex, i) => ex === list[i])) continue;
+      p = withProgramList(p, day, loc, next);
+      changed = true;
+    }
+  }
+  return changed
+    ? { program: p, changes: ['One carry a session: suitcase carry on Wednesday, bottoms-up kettlebell carry on Monday and Friday. Curls on Monday and Friday only'] }
     : { program, changes: [] };
 }
 
@@ -573,4 +607,5 @@ export const PROGRAM_UPDATES = [
   { id: 'pt-upper-2026-12', title: 'PT upper body, full body Mon/Wed/Fri', apply: ptUpperUpdate,
     archive: { name: 'Full body · Mon / Wed / Fri (Dec 2026)', notes: MWF_NOTES } },
   { id: 'suitcase-carry-2026-12', title: 'Suitcase carry Mon/Wed/Fri', apply: suitcaseCarryUpdate },
+  { id: 'carries-curls-2026-12', title: 'One carry a session, curls Mon/Fri', apply: carriesCurlsUpdate },
 ];
