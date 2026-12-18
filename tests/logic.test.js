@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  nextDay, suggestWeight, prefillWeights, lastFor, lastPerformance, lastNote, deloadStatus,
+  nextDay, suggestWeight, prefillWeights, lastFor, deleteText, lastPerformance, lastNote, deloadStatus,
   sessionsThisWeek, backupStatus, newSession, targetSets, formatSets, formatTarget,
   convertIncrement, makeExerciseId, exerciseHistory, WEEK, DAY,
 } from '../app/js/logic.js';
@@ -391,4 +391,14 @@ test('editEntry: reps-only load clears weights', () => {
   const r = editEntry(e, { ...e.target, bodyweight: true, increment: 0 }, 4);
   assert.ok(r.entry.sets.every((x) => x.weight === null));
   assert.equal(r.entry.sets.length, 4);
+});
+
+test('deleteText: Delete key on a number box', () => {
+  assert.deepEqual(deleteText('125', 3, 3), { value: '12', caret: 2 }, 'last digit');
+  assert.deepEqual(deleteText('5', 1, 1), { value: '', caret: 0 }, 'empties the box');
+  assert.deepEqual(deleteText('', 0, 0), { value: '', caret: 0 }, 'already empty');
+  assert.deepEqual(deleteText('125', 1, 1), { value: '25', caret: 0 }, 'mid-caret');
+  assert.deepEqual(deleteText('125', 0, 3), { value: '', caret: 0 }, 'selection');
+  assert.deepEqual(deleteText('125', 1, 1, false), { value: '15', caret: 1 }, 'forward delete');
+  assert.deepEqual(deleteText('125', null, null), { value: '12', caret: 2 }, 'no caret info: end');
 });

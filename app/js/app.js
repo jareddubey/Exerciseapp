@@ -6,7 +6,7 @@ import {
   performedSets, exerciseCatalog, exerciseHistory, convertProgramUnits, makeExerciseId, clean, DAY,
   swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, noIncrement, locationOf,
   slotName, SLOTS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
-  uid, distUnit, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
+  uid, distUnit, deleteText, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
 } from './logic.js';
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
@@ -361,6 +361,32 @@ const stopwatch = (() => {
   paint();
   return { el };
 })();
+
+// ---------------------------------------------------------------- keep your place while editing
+
+// iOS Safari jumps the page to the bottom when Delete edits a set's number
+// box. Two guards: the app makes the deletion itself (Safari's own edit, and
+// the scroll that follows it, never happen), and if the page still moves
+// within a moment of an edit while the box is focused, it goes back.
+const editHold = { el: null, y: 0, until: 0 };
+function holdPlace(el) {
+  el.addEventListener('beforeinput', (ev) => {
+    Object.assign(editHold, { el, y: scrollY, until: Date.now() + 600 });
+    const back = ev.inputType === 'deleteContentBackward';
+    if (!ev.cancelable || !(back || ev.inputType === 'deleteContentForward')) return;
+    ev.preventDefault();
+    const r = deleteText(el.value, el.selectionStart, el.selectionEnd, back);
+    if (r.value === el.value) return;
+    el.value = r.value;
+    el.setSelectionRange(r.caret, r.caret);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+addEventListener('scroll', () => {
+  const { el, y, until } = editHold;
+  if (!el || Date.now() > until || document.activeElement !== el) return;
+  if (Math.abs(scrollY - y) > 40) scrollTo(0, y);
+}, { passive: true });
 
 // ---------------------------------------------------------------- scroll memory
 
@@ -727,6 +753,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
       'aria-label': `Set ${si + 1} ${measure.toLowerCase()}`, placeholder: String(repBase(si)), value: s.reps ?? '',
       oninput: () => { s.reps = parseNum(reps.value); save(); },
     });
+    holdPlace(reps);
     const stepReps = (d) => {
       s.reps = s.reps == null ? repBase(si) : Math.max(0, s.reps + d);
       reps.value = s.reps;
@@ -750,6 +777,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
           save();
         },
       });
+      holdPlace(w);
       weightInputs[si] = w;
       row.append(w);
     }

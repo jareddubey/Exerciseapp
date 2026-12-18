@@ -523,6 +523,24 @@ export function makeExerciseId(name, taken) {
   return id;
 }
 
+// ---------- editing ----------
+
+/**
+ * Delete from a text box's value the way the Delete key would: the selection
+ * if there is one, else one character before the caret (or after it, when
+ * `back` is false). Returns the new value and caret position.
+ */
+export function deleteText(value, start, end, back = true) {
+  const v = String(value ?? '');
+  let a = Math.max(0, Math.min(start ?? v.length, v.length));
+  let b = Math.max(a, Math.min(end ?? a, v.length));
+  if (a === b) {
+    if (back) a = Math.max(0, a - 1);
+    else b = Math.min(v.length, b + 1);
+  }
+  return { value: v.slice(0, a) + v.slice(b), caret: a };
+}
+
 // ---------- formatting ----------
 
 export function fmtNum(n) {
