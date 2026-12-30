@@ -11,7 +11,7 @@ import {
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
   planFor, flareState, prescribe, progressionHold, suggestFlare,
-  dateKey, weeklySets, MUSCLE_LABELS,
+  dateKey, weeklySets, musclesOf, muscleGroupLabels, MUSCLE_LABELS,
 } from './plan.js';
 import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
@@ -596,15 +596,19 @@ function weeklySetsCard(now, deload) {
   const { rows, untagged } = weeklySets({ lists, sessions: state.sessions, lookup: programDef, now, deload });
   const row = (r) => {
     const pct = r.planned ? Math.min(100, Math.round((100 * r.done) / r.planned)) : r.done ? 100 : 0;
-    return h('div', { class: `vol-row${r.planned && r.done >= r.planned ? ' ok' : ''}`, role: 'listitem', 'aria-label': `${r.label}: ${r.done} of ${r.planned} sets` },
-      h('span', { class: 'vol-label' }, r.label),
-      h('span', { class: 'vol-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` })),
-      h('b', null, `${r.done}/${r.planned}`));
+    return h('details', { class: 'vol-group' },
+      h('summary', { class: `vol-row${r.planned && r.done >= r.planned ? ' ok' : ''}`, 'aria-label': `${r.label}: ${r.done} of ${r.planned} sets. Show exercises` },
+        h('span', { class: 'vol-label' }, r.label),
+        h('span', { class: 'vol-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` })),
+        h('b', null, `${r.done}/${r.planned}`)),
+      r.exercises.length
+        ? h('ul', { class: 'vol-exercises' }, r.exercises.map((x) => h('li', null, h('span', null, x.name), h('span', { class: 'vol-n' }, `${x.done}/${x.planned}`))))
+        : h('p', { class: 'muted small vol-none' }, 'No exercises count toward this yet.'));
   };
   return h('section', { class: 'card volume', 'aria-label': 'Sets this week by muscle group' },
     h('div', { class: 'ex-head' }, h('h2', null, 'Sets this week'),
       h('span', { class: 'muted small' }, `done / planned · ${loc === 'home' ? 'Home' : 'Gym'}`)),
-    h('div', { role: 'list' }, rows.map(row)),
+    h('div', null, rows.map(row)),
     untagged.length ? h('p', { class: 'muted small', style: 'margin:8px 0 0' },
       `Not counted (no muscle group): ${untagged.join(', ')}. Tick its muscles under Program → Edit.`) : null);
 }
@@ -899,10 +903,10 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
 // Definition for an exercise id: program first, else its most recent session snapshot.
 function exerciseDef(id) {
   const inProgram = programDef(id);
-  if (inProgram) return { ...inProgram };
+  if (inProgram) return { ...inProgram, muscles: musclesOf(inProgram) };
   const snap = state.sessions.filter((s) => s.entries.some((e) => e.exerciseId === id))
     .sort((a, b) => b.startedAt - a.startedAt)[0]?.entries.find((e) => e.exerciseId === id);
-  return snap?.target ? { ...snap.target } : { id, name: snap?.name || id, sets: 2, repMin: 10, repMax: 12, restSec: 60, increment: 5 };
+  return snap?.target ? { ...snap.target, muscles: musclesOf({ name: snap.name, ...snap.target }) } : { id, name: snap?.name || id, sets: 2, repMin: 10, repMax: 12, restSec: 60, increment: 5 };
 }
 
 // How an exercise is loaded, as one choice in forms; stored as flags.
@@ -1348,6 +1352,7 @@ function viewProgram(loc, day) {
       ex.cue ? h('p', { class: 'cue' }, ex.cue) : null,
       h('div', { class: 'meta muted' }, [formatTarget(ex), `${ex.restSec}s rest`, loadLabel(ex),
         ex.only ? `${variantName(ex.only)} only` : null, ex.fromWeek ? `from week ${ex.fromWeek}` : null].filter(Boolean).join(' · ')),
+      h('div', { class: 'meta prog-muscles' }, h('span', { class: 'muted' }, 'Counts toward: '), muscleGroupLabels(ex).join(', ') || 'no muscle group (tap Edit)'),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', disabled: i === 0, 'aria-label': 'Move up', onclick: () => move(loc, day, i, -1) }, '↑'),
         h('button', { class: 'btn small', disabled: i === list.length - 1, 'aria-label': 'Move down', onclick: () => move(loc, day, i, 1) }, '↓'),
@@ -1449,7 +1454,7 @@ function exerciseForm(loc, day, index, mode) {
   f.perSide = h('input', { type: 'checkbox', checked: !!base.perSide });
   f.load = loadSelect(loadOf(base));
   const meas = measureControls(measureOf(base));
-  const muscles = musclePicker(base.muscles || []);
+  const muscles = musclePicker(musclesOf(base));
 
   // Reuse an existing exercise (shares its history), e.g. biceps curl on both days.
   let reuse = null;

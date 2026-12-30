@@ -12,6 +12,7 @@
 // seed. An update with `archive` saves the program it replaces under Saved
 // programs, with those day notes, so it can be restored.
 import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercises, updateEverywhere, programList, withProgramList, SLOT_KEYS, SLOTS, dayLabel } from './logic.js';
+import { musclesOf } from './plan.js';
 import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-10.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
 import { SEED_PROGRAM, DAY_NOTES as PHASE_NOTES } from './programs/phase1-2026-11.js';
@@ -585,6 +586,33 @@ export function carriesCurlsUpdate(program) {
     : { program, changes: [] };
 }
 
+/**
+ * Muscle tags (Dec 2026): split squats also count toward glutes, and exercises
+ * stored with no muscles (e.g. the October chest-supported row) get them by name.
+ */
+export function muscleTagsUpdate(program) {
+  let p = program;
+  const filled = new Set();
+  let glutes = false;
+  for (const [loc, day] of SLOTS) {
+    if (loc === 'home' && !p.home) continue;
+    const list = programList(p, day, loc);
+    const next = list.map((ex) => {
+      let muscles = ex.muscles?.length ? ex.muscles : musclesOf({ name: ex.name });
+      if (ex.id === 'split_squat' && !muscles.includes('glutes')) muscles = [...muscles, 'glutes'];
+      if (muscles.length === (ex.muscles?.length || 0)) return ex;
+      if (ex.muscles?.length) glutes = true;
+      else filled.add(ex.name);
+      return { ...ex, muscles };
+    });
+    if (next.some((ex, i) => ex !== list[i])) p = withProgramList(p, day, loc, next);
+  }
+  const parts = []; // one line: the notice shows only the last change
+  if (glutes) parts.push('Split squats now count toward glutes as well as quads');
+  if (filled.size) parts.push(`Muscle groups filled in for ${[...filled].join(', ')}`);
+  return { program: p, changes: parts.length ? [parts.join('. ')] : [] };
+}
+
 export const PROGRAM_UPDATES = [
   { id: 'full-body-3day-2026-10', title: '3-day full body + Armor', apply: fullBodyUpdate, undo: false },
   { id: 'cuff-straight-arm-2026-10', title: 'Shoulder superset cue', apply: cuffCueUpdate },
@@ -608,4 +636,5 @@ export const PROGRAM_UPDATES = [
     archive: { name: 'Full body · Mon / Wed / Fri (Dec 2026)', notes: MWF_NOTES } },
   { id: 'suitcase-carry-2026-12', title: 'Suitcase carry Mon/Wed/Fri', apply: suitcaseCarryUpdate },
   { id: 'carries-curls-2026-12', title: 'One carry a session, curls Mon/Fri', apply: carriesCurlsUpdate },
+  { id: 'muscle-tags-2026-12', title: 'Weekly set counts', apply: muscleTagsUpdate },
 ];

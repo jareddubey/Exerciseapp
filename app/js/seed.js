@@ -11,7 +11,7 @@ export const PROGRAM_ID = 'full-body-mwf-pt-2026-12';
 const p = (exercise, sets, repMin, repMax, restSec) => ({ ...exercise, sets, repMin, repMax, restSec });
 
 // ---------- lower body ----------
-const SPLIT_SQUAT = { id: 'split_squat', name: 'Split squat', increment: 5, perSide: true, muscles: ['quads'], rir: '2', cue: 'Right leg forward first · DB in the hand opposite the front leg, other hand on a rack · back knee down to a pad, torso tall, ribs down · stop short of any front-hip pinch' };
+const SPLIT_SQUAT = { id: 'split_squat', name: 'Split squat', increment: 5, perSide: true, muscles: ['quads', 'glutes'], rir: '2', cue: 'Right leg forward first · DB in the hand opposite the front leg, other hand on a rack · back knee down to a pad, torso tall, ribs down · stop short of any front-hip pinch' };
 const KICKSTAND = { id: 'kickstand_rdl', name: 'Kickstand RDL', increment: 5, perSide: true, muscles: ['hamstrings', 'glutes'], rir: '2–3', cue: 'Right side first · DB in front, both hands · hips back, 3 s down, until the front hamstring loads · stop where the pelvis stops tipping' };
 const LEG_PRESS = { id: 'leg_press', name: 'Leg press', increment: 10, muscles: ['quads'], rir: '1–2', cue: 'Feet high, a bit wider, toes slightly out · stop before the pelvis tucks or the left hip pinches' };
 const GOBLET = { id: 'goblet_squat', name: 'Goblet squat to bench', increment: 5, muscles: ['quads'], rir: '2', cue: 'Tap the bench, don’t sit · torso tall, ribs down · stop before the pelvis tucks' };

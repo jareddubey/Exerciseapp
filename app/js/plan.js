@@ -307,6 +307,42 @@ export const MUSCLE_GROUPS = [
   ['core', 'Core', ['core']],
   ['adductors', 'Adductors', ['adductors'], { minor: true }],
 ];
+// Muscles by exercise name, first match wins: for exercises stored without tags
+// (programs before Phase 1, and ones added by hand before the muscle checkboxes).
+const NAME_MUSCLES = [
+  [/stretch|mobility/, []],
+  [/calf|calves/, ['calves']],
+  [/\ber\b|external rot|cuff|horizontal abduction|shoulder superset|reverse (pec|fly)|rear delt|pull.?apart|face pull|bottoms.?up/, ['post_cuff']],
+  [/copenhagen|adduct/, ['adductors']],
+  [/abduct|hip thrust|bridge/, ['glutes']],
+  [/split squat|lunge|step.?up/, ['quads', 'glutes']],
+  [/rdl|deadlift|hinge|good ?morning/, ['hamstrings', 'glutes']],
+  [/leg curl|hamstring/, ['hamstrings']],
+  [/squat|leg press|leg ext/, ['quads']],
+  [/wall slide|serratus/, ['serratus']],
+  [/(lateral|side) raise|upright row/, ['side_delt']],
+  [/push.?down|tri(cep)?s? ext|triceps|skull/, ['triceps']],
+  [/(shoulder|overhead|military) press/, ['side_delt', 'triceps']],
+  [/pallof|carry|dead.?bug|bird.?dog|plank|crunch|sit.?up|body saw|hollow|pilates|roll.?(back|up)|ab wheel/, ['core']],
+  [/push.?up/, ['chest']],
+  [/press\b/, ['chest', 'triceps']],
+  [/fly|pec deck/, ['chest']],
+  [/\brows?\b|pull.?down|pull.?up|chin.?up|dead hang/, ['back']],
+  [/curl/, ['biceps']],
+];
+/** An exercise's muscles: its own tags (an empty list is a choice), else by name. */
+export function musclesOf(ex) {
+  if (Array.isArray(ex?.muscles)) return ex.muscles;
+  const name = String(ex?.name || '').toLowerCase();
+  return [...(NAME_MUSCLES.find(([re]) => re.test(name))?.[1] || [])];
+}
+
+/** Labels of the weekly-set groups an exercise counts toward. */
+export const muscleGroupLabels = (ex) => {
+  const keys = groupsOf(musclesOf(ex));
+  return MUSCLE_GROUPS.filter(([k]) => keys.includes(k)).map(([, label]) => label);
+};
+
 const groupsOf = (muscles) => MUSCLE_GROUPS.filter(([, , tags]) => (muscles || []).some((m) => tags.includes(m))).map(([k]) => k);
 
 /**
@@ -318,7 +354,8 @@ const groupsOf = (muscles) => MUSCLE_GROUPS.filter(([, , tags]) => (muscles || [
  *   muscles come from `lookup(id)` (the current program, so retagging an
  *   exercise recounts its past sets) or else from what the session stored.
  * Exercises with no muscles are listed in `untagged` rather than dropped silently.
- * Returns { rows: [{ key, label, planned, done }], untagged: [names], from, to }.
+ * Returns { rows: [{ key, label, planned, done, exercises: [{ id, name, planned, done }] }],
+ * untagged: [names], from, to }; `exercises` are the ones counted in that group.
  */
 export function weeklySets({ lists, sessions = [], lookup = () => null, now = Date.now(), deload = false }) {
   const from = weekStart(now);
@@ -326,24 +363,32 @@ export function weeklySets({ lists, sessions = [], lookup = () => null, now = Da
   const planned = {};
   const done = {};
   const untagged = new Set();
-  const add = (out, muscles, n, name) => {
+  const counted = {}; // group -> Map(exercise id -> its share)
+  const add = (kind, muscles, n, id, name) => {
+    const out = kind === 'planned' ? planned : done;
     const gs = groupsOf(muscles);
     if (!gs.length) { if (n > 0) untagged.add(name); return; }
-    for (const g of gs) out[g] = (out[g] || 0) + n;
+    if (!n) return;
+    for (const g of gs) {
+      out[g] = (out[g] || 0) + n;
+      const list = (counted[g] ||= new Map());
+      if (!list.has(id)) list.set(id, { id, name, planned: 0, done: 0 });
+      list.get(id)[kind] += n;
+    }
   };
   for (const day of LIFT_DAYS) {
-    for (const ex of lists[day] || []) add(planned, ex.muscles, targetSets(ex, deload), ex.name);
+    for (const ex of lists[day] || []) add('planned', musclesOf(ex), targetSets(ex, deload), ex.id, ex.name);
   }
   for (const s of sessions) {
     if (!isFinished(s) || s.startedAt < from || s.startedAt >= to) continue;
     for (const e of s.entries) {
       const def = lookup(e.exerciseId);
-      const muscles = def?.muscles?.length ? def.muscles : e.target?.muscles;
-      add(done, muscles, performedSets(e).length, e.name || e.exerciseId);
+      const muscles = def?.muscles?.length ? def.muscles : musclesOf({ name: e.name, muscles: e.target?.muscles });
+      add('done', muscles, performedSets(e).length, e.exerciseId, def?.name || e.name || e.exerciseId);
     }
   }
   const rows = MUSCLE_GROUPS
     .filter(([k, , , o]) => !o?.minor || planned[k] || done[k])
-    .map(([key, label]) => ({ key, label, planned: planned[key] || 0, done: done[key] || 0 }));
+    .map(([key, label]) => ({ key, label, planned: planned[key] || 0, done: done[key] || 0, exercises: [...(counted[key]?.values() || [])] }));
   return { rows, untagged: [...untagged], from, to };
 }

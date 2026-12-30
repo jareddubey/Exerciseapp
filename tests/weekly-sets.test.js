@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { programList, LIFT_DAYS, allProgramExercises, withProgramList } from '../app/js/logic.js';
-import { weeklySets, MUSCLE_GROUPS, MUSCLE_LABELS, addDays } from '../app/js/plan.js';
+import { weeklySets, musclesOf, muscleGroupLabels, MUSCLE_GROUPS, MUSCLE_LABELS, addDays } from '../app/js/plan.js';
 import { SEED_PROGRAM as CURRENT } from '../app/js/seed.js';
+import { muscleTagsUpdate } from '../app/js/updates.js';
+import { PAIRED_PROGRAM } from '../app/js/programs/paired-2026-10.js';
+import { STRAIGHT_PROGRAM } from '../app/js/programs/straight-sets-2026-11.js';
+import { SEED_PROGRAM as PHASE1 } from '../app/js/programs/phase1-2026-11.js';
 
 const MON = new Date(2026, 11, 28).getTime(); // Mon Dec 28 2026, local midnight
 const at = (day, hour = 18) => addDays(MON, day) + hour * 3600e3;
@@ -22,7 +26,7 @@ function sess(day, start, entries, extra = {}) {
 test('weeklySets: planned sets per major group from the current gym program', () => {
   const r = weeklySets({ lists: listsOf(CURRENT), now: at(0, 9) });
   assert.deepEqual(counts(r, 'planned'), {
-    quads: 6, hamstrings: 3, glutes: 3, calves: 6, back: 18, chest: 0, shoulders: 15, biceps: 6, triceps: 9, core: 3,
+    quads: 6, hamstrings: 3, glutes: 6, calves: 6, back: 18, chest: 0, shoulders: 15, biceps: 6, triceps: 9, core: 3,
   });
   assert.ok(!r.rows.some((x) => x.key === 'adductors'), 'minor group hidden when empty');
   assert.deepEqual(r.untagged, []);
@@ -77,4 +81,55 @@ test('weeklySets: an exercise counts once per group; every muscle tag belongs to
   const grouped = MUSCLE_GROUPS.flatMap(([, , tags]) => tags);
   for (const tag of Object.keys(MUSCLE_LABELS)) assert.ok(grouped.includes(tag), tag);
   for (const ex of allProgramExercises(CURRENT)) assert.ok(ex.muscles?.length, `${ex.id} is tagged`);
+});
+
+test('musclesOf: names give the same muscles as the tags, and cover the older programs', () => {
+  for (const ex of [...allProgramExercises(CURRENT), ...allProgramExercises(PHASE1)]) {
+    if (ex.id === 'split_squat') continue; // Phase 1 is frozen with quads only
+    assert.deepEqual(musclesOf({ name: ex.name }).sort(), [...ex.muscles].sort(), ex.name);
+  }
+  for (const ex of [...allProgramExercises(PAIRED_PROGRAM), ...allProgramExercises(STRAIGHT_PROGRAM)]) {
+    if (!/stretch/i.test(ex.name)) assert.ok(musclesOf(ex).length, ex.name);
+  }
+  assert.deepEqual(musclesOf({ name: 'Chest-supported row' }), ['back']);
+  assert.deepEqual(musclesOf({ name: 'Leg press calf raise' }), ['calves']);
+  assert.deepEqual(musclesOf({ name: 'Bulgarian split squat' }), ['quads', 'glutes']);
+  assert.deepEqual(musclesOf({ name: 'Row', muscles: ['biceps'] }), ['biceps'], 'own tags win');
+  assert.deepEqual(musclesOf({ name: 'Row', muscles: [] }), [], 'cleared on purpose stays cleared');
+  assert.deepEqual(musclesOf({ name: 'Mystery drill' }), []);
+});
+
+test('muscleTagsUpdate: split squat gains glutes, blank tags are filled, custom tags kept', () => {
+  const old = structuredClone(CURRENT);
+  old.mon.find((x) => x.id === 'split_squat').muscles = ['quads'];
+  old.home.mon.find((x) => x.id === 'split_squat').muscles = ['quads'];
+  const i = old.mon.findIndex((x) => x.id === 'db_chest_supported_row');
+  old.mon[i] = { ...old.mon[i], id: 'cs_row', name: 'Chest-supported row', muscles: [] }; // swapped in with blank boxes
+  old.fri.find((x) => x.id === 'standing_bicep_curl').muscles = ['biceps', 'core'];
+  const before = structuredClone(old);
+  const { program, changes } = muscleTagsUpdate(old);
+  assert.deepEqual(old, before, 'input untouched');
+  assert.deepEqual(changes, ['Split squats now count toward glutes as well as quads. Muscle groups filled in for Chest-supported row']);
+  assert.deepEqual(program.mon[i].muscles, ['back']);
+  for (const l of [program.mon, program.home.mon]) assert.deepEqual(l.find((x) => x.id === 'split_squat').muscles, ['quads', 'glutes']);
+  assert.deepEqual(program.fri.find((x) => x.id === 'standing_bicep_curl').muscles, ['biceps', 'core']);
+  const strip = (p) => allProgramExercises(p).map(({ muscles, ...x }) => x);
+  assert.deepEqual(strip(program), strip(old), 'nothing but tags changes');
+  assert.deepEqual(muscleTagsUpdate(program), { program, changes: [] });
+  assert.deepEqual(muscleTagsUpdate(CURRENT).changes, [], 'the seed already has them');
+});
+
+test('weeklySets: each group lists the exercises it counts, adding up to its totals', () => {
+  const mon = programList(CURRENT, 'mon', 'gym');
+  const squat = mon.find((x) => x.id === 'split_squat');
+  const hack = { id: 'hack_squat', name: 'Hack squat', sets: 3 }; // logged, not in the program, no tags
+  const { rows } = weeklySets({ lists: listsOf(CURRENT), sessions: [sess('mon', at(0), [[squat, [10, 10, null]], [hack, [8]]])], lookup: lookupIn(CURRENT), now: at(1) });
+  const row = (k) => rows.find((x) => x.key === k);
+  assert.deepEqual(row('quads').exercises.map((x) => [x.name, x.done, x.planned]), [['Split squat', 2, 3], ['Leg press', 0, 3], ['Hack squat', 1, 0]]);
+  assert.deepEqual(row('glutes').exercises.map((x) => x.id), ['split_squat', 'kickstand_rdl']);
+  assert.deepEqual(row('chest').exercises, []);
+  for (const r of rows) for (const k of ['planned', 'done']) assert.equal(r.exercises.reduce((n, x) => n + x[k], 0), r[k], `${r.key} ${k}`);
+  assert.deepEqual(muscleGroupLabels(squat), ['Quads', 'Glutes']);
+  assert.deepEqual(muscleGroupLabels({ name: 'Bottoms-up KB carry' }), ['Shoulders']);
+  assert.deepEqual(muscleGroupLabels({ name: 'Mystery drill' }), []);
 });
