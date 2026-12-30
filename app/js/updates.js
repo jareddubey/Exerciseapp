@@ -17,7 +17,7 @@ import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-1
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
 import { SEED_PROGRAM, DAY_NOTES as PHASE_NOTES } from './programs/phase1-2026-11.js';
 import { MWF_PROGRAM, MWF_ID, MWF_NOTES } from './programs/full-body-mwf-2026-12.js';
-import { SEED_PROGRAM as PT_PROGRAM, PROGRAM_ID as PT_ID, SUITCASE } from './seed.js';
+import { SEED_PROGRAM as PT_PROGRAM, PROGRAM_ID as PT_ID, SUITCASE, SINGLE_ARM_ROW, PRESS } from './seed.js';
 
 /** 3-day full body + Armor (Oct 2026): replaces an A/B program, gym and home. */
 export function fullBodyUpdate(program) {
@@ -613,6 +613,42 @@ export function muscleTagsUpdate(program) {
   return { program: p, changes: parts.length ? [parts.join('. ')] : [] };
 }
 
+/**
+ * Single-arm row and landmine press (Dec 2026): every chest-supported row
+ * becomes the single-arm bent-over row, keeping that slot's sets, reps and rest;
+ * the press (landmine at the gym, DB floor press at home) goes in after the row
+ * on Mon/Wed/Fri. A day that already has either exercise isn't given a second.
+ */
+export function rowPressUpdate(program) {
+  let p = program;
+  const isOldRow = (ex) => ex.id === 'db_chest_supported_row' || ex.id === 'cs_row' || /chest.supported.*\brow\b/i.test(ex.name);
+  const inUnit = (ex) => ({ ...ex, increment: convertIncrement(ex.increment, 'lb', p.unit || 'lb') });
+  for (const loc of ['gym', 'home']) {
+    if (loc === 'home' && !p.home) continue;
+    for (const day of ['mon', 'wed', 'fri']) {
+      const list = programList(p, day, loc);
+      const next = [];
+      let hasRow = list.some((ex) => ex.id === SINGLE_ARM_ROW.id);
+      for (const ex of list) {
+        if (!isOldRow(ex)) { next.push(ex); continue; }
+        if (hasRow) continue;
+        hasRow = true;
+        const slot = Object.fromEntries(SLOT_KEYS.filter((k) => ex[k] !== undefined).map((k) => [k, ex[k]]));
+        next.push({ ...inUnit(SINGLE_ARM_ROW), ...slot });
+      }
+      if (!next.some((ex) => ex.id === 'landmine_press' || ex.id === PRESS[loc].id)) {
+        const row = next.findIndex((ex) => ex.id === SINGLE_ARM_ROW.id);
+        next.splice(row >= 0 ? row + 1 : Math.min(1, next.length), 0, inUnit(PRESS[loc]));
+      }
+      if (next.length === list.length && next.every((ex, i) => ex === list[i])) continue;
+      p = withProgramList(p, day, loc, next);
+    }
+  }
+  return p === program
+    ? { program, changes: [] }
+    : { program: p, changes: ['Single-arm bent-over row replaces the chest-supported row, and a landmine press joins Mon / Wed / Fri (DB floor press at home)'] };
+}
+
 export const PROGRAM_UPDATES = [
   { id: 'full-body-3day-2026-10', title: '3-day full body + Armor', apply: fullBodyUpdate, undo: false },
   { id: 'cuff-straight-arm-2026-10', title: 'Shoulder superset cue', apply: cuffCueUpdate },
@@ -637,4 +673,5 @@ export const PROGRAM_UPDATES = [
   { id: 'suitcase-carry-2026-12', title: 'Suitcase carry Mon/Wed/Fri', apply: suitcaseCarryUpdate },
   { id: 'carries-curls-2026-12', title: 'One carry a session, curls Mon/Fri', apply: carriesCurlsUpdate },
   { id: 'muscle-tags-2026-12', title: 'Weekly set counts', apply: muscleTagsUpdate },
+  { id: 'row-press-2026-12', title: 'Single-arm row and landmine press', apply: rowPressUpdate },
 ];
