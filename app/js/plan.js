@@ -285,3 +285,65 @@ export function volumePlanned(program, location, week) {
   for (const variant of ['armor1', 'armor2']) add(prescribe(programList(program, 'armor', location), { ...ctx, day: 'armor', variant }));
   return out;
 }
+
+// ---------- weekly sets per major muscle group (home screen) ----------
+
+/**
+ * Major groups for the weekly set count: [key, label, the exercise `muscles`
+ * tags that count toward it]. An exercise counts once per group, so a drill
+ * tagged side delt + posterior cuff is one set of Shoulders. Minor groups show
+ * only when the week has sets for them.
+ */
+export const MUSCLE_GROUPS = [
+  ['quads', 'Quads', ['quads']],
+  ['hamstrings', 'Hamstrings', ['hamstrings']],
+  ['glutes', 'Glutes', ['glutes']],
+  ['calves', 'Calves', ['calves']],
+  ['back', 'Back', ['back']],
+  ['chest', 'Chest', ['chest']],
+  ['shoulders', 'Shoulders', ['side_delt', 'post_cuff', 'serratus']],
+  ['biceps', 'Biceps', ['biceps']],
+  ['triceps', 'Triceps', ['triceps']],
+  ['core', 'Core', ['core']],
+  ['adductors', 'Adductors', ['adductors'], { minor: true }],
+];
+const groupsOf = (muscles) => MUSCLE_GROUPS.filter(([, , tags]) => (muscles || []).some((m) => tags.includes(m))).map(([k]) => k);
+
+/**
+ * This week's (Mon–Sun) working sets per major muscle group.
+ * - planned: the program as it is now: `lists` maps each lifting day to the
+ *   exercises a session of it gets (after the flare rules); a deload week
+ *   counts one set less per exercise, as sessions do.
+ * - done: performed sets in finished sessions started this week. An exercise's
+ *   muscles come from `lookup(id)` (the current program, so retagging an
+ *   exercise recounts its past sets) or else from what the session stored.
+ * Exercises with no muscles are listed in `untagged` rather than dropped silently.
+ * Returns { rows: [{ key, label, planned, done }], untagged: [names], from, to }.
+ */
+export function weeklySets({ lists, sessions = [], lookup = () => null, now = Date.now(), deload = false }) {
+  const from = weekStart(now);
+  const to = from + WEEK;
+  const planned = {};
+  const done = {};
+  const untagged = new Set();
+  const add = (out, muscles, n, name) => {
+    const gs = groupsOf(muscles);
+    if (!gs.length) { if (n > 0) untagged.add(name); return; }
+    for (const g of gs) out[g] = (out[g] || 0) + n;
+  };
+  for (const day of LIFT_DAYS) {
+    for (const ex of lists[day] || []) add(planned, ex.muscles, targetSets(ex, deload), ex.name);
+  }
+  for (const s of sessions) {
+    if (!isFinished(s) || s.startedAt < from || s.startedAt >= to) continue;
+    for (const e of s.entries) {
+      const def = lookup(e.exerciseId);
+      const muscles = def?.muscles?.length ? def.muscles : e.target?.muscles;
+      add(done, muscles, performedSets(e).length, e.name || e.exerciseId);
+    }
+  }
+  const rows = MUSCLE_GROUPS
+    .filter(([k, , , o]) => !o?.minor || planned[k] || done[k])
+    .map(([key, label]) => ({ key, label, planned: planned[key] || 0, done: done[key] || 0 }));
+  return { rows, untagged: [...untagged], from, to };
+}

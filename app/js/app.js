@@ -11,7 +11,7 @@ import {
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
   planFor, flareState, prescribe, progressionHold, suggestFlare,
-  dateKey,
+  dateKey, weeklySets, MUSCLE_LABELS,
 } from './plan.js';
 import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
@@ -559,6 +559,8 @@ function viewHome() {
       h('span', null, last ? `Last workout (${dayLabel(last.day)}${locationOf(last) === 'home' ? ' · Home' : ''})` : 'No workouts yet')),
     h('div', { class: 'stat' }, h('b', null, `${lifts}`), h('span', null, 'Workouts this week'))));
 
+  root.append(weeklySetsCard(now, dl.active));
+
   root.append(h('nav', { class: 'nav' },
     h('a', { href: '#/history' }, 'History'),
     h('a', { href: progHash(currentLocation(), active ? active.day : next) }, 'Program'),
@@ -584,6 +586,39 @@ function todayCard(now) {
       h('div', { class: 'grid2' }, score('shoulder', 'Shoulder this morning (0–10)'), score('back', 'Low back this morning (0–10)'))),
     check('pinch', 'Front-of-shoulder pinch yesterday'),
     check('night', 'Shoulder woke me / night pain'));
+}
+
+// Sets per major muscle group this week: done (logged sessions) vs planned
+// (the program as it is now, for the selected location).
+function weeklySetsCard(now, deload) {
+  const loc = currentLocation();
+  const lists = Object.fromEntries(LIFT_DAYS.map((d) => [d, sessionExercises(d, loc)]));
+  const { rows, untagged } = weeklySets({ lists, sessions: state.sessions, lookup: programDef, now, deload });
+  const row = (r) => {
+    const pct = r.planned ? Math.min(100, Math.round((100 * r.done) / r.planned)) : r.done ? 100 : 0;
+    return h('div', { class: `vol-row${r.planned && r.done >= r.planned ? ' ok' : ''}`, role: 'listitem', 'aria-label': `${r.label}: ${r.done} of ${r.planned} sets` },
+      h('span', { class: 'vol-label' }, r.label),
+      h('span', { class: 'vol-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` })),
+      h('b', null, `${r.done}/${r.planned}`));
+  };
+  return h('section', { class: 'card volume', 'aria-label': 'Sets this week by muscle group' },
+    h('div', { class: 'ex-head' }, h('h2', null, 'Sets this week'),
+      h('span', { class: 'muted small' }, `done / planned · ${loc === 'home' ? 'Home' : 'Gym'}`)),
+    h('div', { role: 'list' }, rows.map(row)),
+    untagged.length ? h('p', { class: 'muted small', style: 'margin:8px 0 0' },
+      `Not counted (no muscle group): ${untagged.join(', ')}. Tick its muscles under Program → Edit.`) : null);
+}
+
+/** Checkboxes for the muscles an exercise works (its `muscles` tags, used for weekly sets). */
+function musclePicker(selected = []) {
+  const boxes = Object.entries(MUSCLE_LABELS).map(([key, label]) =>
+    ({ key, label, box: h('input', { type: 'checkbox', checked: selected.includes(key) }) }));
+  return {
+    el: h('fieldset', { class: 'muscles' }, h('legend', null, 'Muscles worked (counts toward weekly sets)'),
+      h('div', { class: 'muscle-grid' }, boxes.map((b) => h('label', { class: 'check' }, b.box, b.label)))),
+    value: () => boxes.filter((b) => b.box.checked).map((b) => b.key),
+    set: (list = []) => { for (const b of boxes) b.box.checked = list.includes(b.key); },
+  };
 }
 
 async function startSession(day) {
@@ -1004,6 +1039,7 @@ function exerciseChooser(session, base = {}) {
   const perSide = h('input', { type: 'checkbox' });
   const load = loadSelect(loadOf(base));
   const meas = measureControls('reps');
+  const muscles = musclePicker(base.muscles || []);
   const fields = h('div', { class: 'form' },
     h('label', null, 'Name', name),
     h('label', null, 'Load', load),
@@ -1011,7 +1047,8 @@ function exerciseChooser(session, base = {}) {
     h('div', { class: 'grid2' }, h('label', null, 'Sets', f.sets), h('label', null, 'Rest after (sec)', f.restSec)),
     h('div', { class: 'grid2' }, h('label', null, meas.minL, f.repMin), h('label', null, meas.maxL, f.repMax)),
     h('label', null, `Increment (${units()})`, f.increment),
-    h('label', { class: 'check' }, perSide, 'Per side'));
+    h('label', { class: 'check' }, perSide, 'Per side'),
+    muscles.el);
   pick.addEventListener('change', () => { fields.hidden = !!pick.value; });
 
   function build() {
@@ -1023,7 +1060,7 @@ function exerciseChooser(session, base = {}) {
       id: makeExerciseId(nm, new Set([...cat.keys(), ...inSession])), name: nm, cue: '',
       sets: Math.max(1, Math.round(n(f.sets, 2))), restSec: Math.max(0, Math.round(n(f.restSec, 60))),
       repMin: Math.max(1, Math.round(n(f.repMin, 10))), repMax: Math.max(1, Math.round(n(f.repMax, 12))),
-      perSide: perSide.checked, ...loadFlags(load.value),
+      perSide: perSide.checked, ...loadFlags(load.value), muscles: muscles.value(),
     };
     setMeasure(ex, meas.select.value);
     ex.increment = noIncrement(ex) ? 0 : Math.max(0, n(f.increment, 5));
@@ -1412,6 +1449,7 @@ function exerciseForm(loc, day, index, mode) {
   f.perSide = h('input', { type: 'checkbox', checked: !!base.perSide });
   f.load = loadSelect(loadOf(base));
   const meas = measureControls(measureOf(base));
+  const muscles = musclePicker(base.muscles || []);
 
   // Reuse an existing exercise (shares its history), e.g. biceps curl on both days.
   let reuse = null;
@@ -1430,8 +1468,9 @@ function exerciseForm(loc, day, index, mode) {
         for (const k of ['cue', 'sets', 'repMin', 'repMax', 'restSec', 'increment']) f[k].value = ex[k] ?? '';
         f.perSide.checked = !!ex.perSide;
         f.load.value = loadOf(ex);
-        meas.select.value = ex.measure || 'reps';
+        meas.select.value = measureOf(ex);
         meas.select.dispatchEvent(new Event('change'));
+        muscles.set(ex.muscles);
       });
     }
   }
@@ -1452,7 +1491,8 @@ function exerciseForm(loc, day, index, mode) {
     field('increment', `Increment (${units()})`, num),
     field('group', 'Pair letter (optional, e.g. A)', { autocomplete: 'off', maxlength: '2', autocapitalize: 'characters' }),
     h('label', { class: 'check' }, f.perSide, 'Per side'),
-    shared.length ? h('p', { class: 'muted small' }, `Also in ${shared.join(', ')}: name, cue and load change there too; sets, reps, rest and pair stay per day.`) : null,
+    muscles.el,
+    shared.length ? h('p', { class: 'muted small' }, `Also in ${shared.join(', ')}: name, cue, load and muscles change there too; sets, reps, rest and pair stay per day.`) : null,
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', type: 'submit' }, 'Save'),
       h('button', { class: 'btn', type: 'button', onclick: () => { editing = null; route(); } }, 'Cancel')));
@@ -1463,7 +1503,7 @@ function exerciseForm(loc, day, index, mode) {
       name: f.name.value.trim(), cue: f.cue.value.trim(),
       sets: Math.max(1, Math.round(n('sets', 1))), restSec: Math.max(0, Math.round(n('restSec', 60))),
       repMin: Math.max(1, Math.round(n('repMin', 1))), repMax: Math.max(1, Math.round(n('repMax', 1))),
-      perSide: f.perSide.checked, ...loadFlags(f.load.value),
+      perSide: f.perSide.checked, ...loadFlags(f.load.value), muscles: muscles.value(),
     };
     if (!fields.name) return alert('Name is required.');
     if (fields.repMax < fields.repMin) [fields.repMin, fields.repMax] = [fields.repMax, fields.repMin];
