@@ -308,3 +308,17 @@ h3 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); text-transform: u
 .exercise > summary { cursor: pointer; min-height: 44px; }
 .exercise > summary::after { content: '▸'; color: var(--muted); }
 .exercise[open] > summary::after { content: '▾'; }
+
+/* ---------- weekly sets per muscle group ---------- */
+.volume .ex-head { align-items: baseline; }
+.vol-row { display: grid; grid-template-columns: minmax(84px, auto) 1fr auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 15px; }
+.vol-row:last-child { border-bottom: 0; }
+.vol-label { color: var(--muted); }
+.vol-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.vol-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.vol-row b { font-variant-numeric: tabular-nums; min-width: 3.5em; text-align: right; }
+.vol-row.ok b { color: var(--up); }
+.muscles { border: 1px solid var(--border); border-radius: 10px; padding: 4px 12px 8px; margin: 0; }
+.muscles legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
+.muscle-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+.muscle-grid .check { min-height: 40px; font-size: 15px !important; }
