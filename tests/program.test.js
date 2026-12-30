@@ -5,7 +5,7 @@ import {
   updateEverywhere, formatTarget, withProgramList,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
-import { phase1Update, fullBodyUpdate, simpleWeekUpdate, ptUpperUpdate, suitcaseCarryUpdate, carriesCurlsUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
+import { phase1Update, fullBodyUpdate, simpleWeekUpdate, ptUpperUpdate, suitcaseCarryUpdate, carriesCurlsUpdate, rowPressUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
 import { MWF_PROGRAM } from '../app/js/programs/full-body-mwf-2026-12.js';
 import { SEED_PROGRAM, HOME_PROGRAM, DAY_NOTES } from '../app/js/programs/phase1-2026-11.js';
 import { DEFAULT_SETTINGS, SEED_PROGRAM as CURRENT, MAX_EXERCISES } from '../app/js/seed.js';
@@ -194,8 +194,8 @@ test('frozen five-exercise MWF program still covers full body, shoulder and trun
   assert.equal(simpleWeekUpdate(CURRENT).program, CURRENT, 'does not undo the PT update');
 });
 
-test('PT program: row, row to ER, pushdown, dead hang every day; curls and KB carry Mon/Fri; legs first', () => {
-  const PT = { 'Bottoms-up kettlebell carry': [10, 10], 'triceps pushdown': [10, 12], 'Chest-supported': [10, 12],
+test('PT program: row, press, row to ER, pushdown, dead hang every day; curls and KB carry Mon/Fri; legs first', () => {
+  const PT = { 'Bottoms-up kettlebell carry': [10, 10], 'triceps pushdown': [10, 12], 'Single-arm bent-over row': [10, 12],
     'row to external rotation': [10, 12], 'Dead hang': [10, 10], 'DB curl': [10, 10] };
   for (const loc of ['gym', 'home']) {
     const days = Object.fromEntries(LIFT_DAYS.map((d) => [d, programList(CURRENT, d, loc)]));
@@ -213,6 +213,8 @@ test('PT program: row, row to ER, pushdown, dead hang every day; curls and KB ca
       const hits = LIFT_DAYS.flatMap((d) => days[d].filter((ex) => ex.name.includes(name)));
       for (const ex of hits) assert.deepEqual([ex.sets, ex.repMin, ex.repMax], [3, lo, hi], `${loc}: ${name}`);
     }
+    assert.deepEqual(on(loc === 'gym' ? /^Landmine press/ : /floor press/), LIFT_DAYS, `${loc}: a press every day`);
+    assert.deepEqual(on(/chest-supported/i), []);
     assert.deepEqual(on(/Split squat/), ['mon']);
     assert.deepEqual(on(/RDL/), ['wed']);
     assert.deepEqual(on(/calf raise/), ['mon', 'fri']);
@@ -239,7 +241,7 @@ test('PT update: replaces the MWF program in its unit, keeps ids, saves the old 
   assert.notEqual(u.undo, false);
   assert.ok(u.archive.name);
   // Exercises the user already logged keep their ids.
-  for (const id of ['split_squat', 'kickstand_rdl', 'leg_press', 'goblet_squat', 'single_leg_calf_raise', 'db_chest_supported_row',
+  for (const id of ['split_squat', 'kickstand_rdl', 'leg_press', 'goblet_squat', 'single_leg_calf_raise', 'db_floor_press',
     'cable_row_er', 'band_row_er', 'tri_pushdown', 'band_pushdown', 'standing_bicep_curl']) {
     assert.ok(allProgramExercises(CURRENT).some((x) => x.id === id), id);
   }
@@ -290,7 +292,7 @@ function preCarriesCurls() {
 
 test('carries/curls update: suitcase Wed, KB carry and curls Mon/Fri; keeps edits; idempotent', () => {
   let deployed = preCarriesCurls();
-  assert.equal(programList(deployed, 'wed', 'gym').length, 8);
+  assert.equal(programList(deployed, 'wed', 'gym').length, 9);
   deployed = withProgramList(deployed, 'wed', 'gym', programList(deployed, 'wed', 'gym').map((ex) => (ex.id === 'dead_hang' ? { ...ex, repMax: 20 } : ex)));
   const r = carriesCurlsUpdate(deployed);
   assert.equal(r.changes.length, 1);
@@ -313,4 +315,43 @@ test('carries/curls update: suitcase Wed, KB carry and curls Mon/Fri; keeps edit
   const u = PROGRAM_UPDATES.find((x) => x.id === 'carries-curls-2026-12');
   assert.equal(u.apply, carriesCurlsUpdate);
   assert.notEqual(u.undo, false);
+});
+
+// The program as deployed before the single-arm row and landmine press.
+function preRowPress() {
+  let p = structuredClone(CURRENT);
+  const old = MWF_PROGRAM.mon.concat(MWF_PROGRAM.wed, MWF_PROGRAM.fri).find((ex) => ex.id === 'db_chest_supported_row');
+  for (const loc of ['gym', 'home']) for (const day of LIFT_DAYS) {
+    p = withProgramList(p, day, loc, programList(p, day, loc)
+      .filter((ex) => !['landmine_press', 'db_floor_press'].includes(ex.id))
+      .map((ex) => (ex.id === 'single_arm_db_row' ? { ...old, sets: 3, repMin: 10, repMax: 12, restSec: 75 } : ex)));
+  }
+  return p;
+}
+
+test('row/press update: replaces every chest-supported row, adds a press each day; keeps edits; idempotent', () => {
+  let deployed = preRowPress();
+  // The October row swapped in on Monday with its own sets, and an unrelated edit on Friday.
+  deployed = withProgramList(deployed, 'mon', 'gym', programList(deployed, 'mon', 'gym').map((ex) => (
+    ex.id === 'db_chest_supported_row' ? { id: 'cs_row', name: 'Chest-supported row', increment: 5, sets: 4, repMin: 8, repMax: 10, restSec: 90 } : ex)));
+  deployed = withProgramList(deployed, 'fri', 'gym', programList(deployed, 'fri', 'gym').map((ex) => (ex.id === 'dead_hang' ? { ...ex, repMax: 20 } : ex)));
+  const before = structuredClone(deployed);
+  const r = rowPressUpdate(deployed);
+  assert.deepEqual(deployed, before, 'input untouched');
+  assert.equal(r.changes.length, 1);
+  for (const loc of ['gym', 'home']) for (const day of LIFT_DAYS) {
+    const ids = (prog) => programList(prog, day, loc).map((ex) => ex.id);
+    assert.deepEqual(ids(r.program), ids(CURRENT), `${loc} ${day} matches the seed`);
+    assert.ok(ids(r.program).length <= MAX_EXERCISES);
+  }
+  const row = programList(r.program, 'mon', 'gym')[1];
+  assert.deepEqual([row.id, row.sets, row.repMin, row.repMax, row.restSec], ['single_arm_db_row', 4, 8, 10, 90], 'slot sets and reps kept');
+  assert.equal(programList(r.program, 'fri', 'gym').find((ex) => ex.id === 'dead_hang').repMax, 20, 'user edit kept');
+  assert.deepEqual(rowPressUpdate(r.program), { program: r.program, changes: [] }, 'idempotent');
+  assert.deepEqual(rowPressUpdate(CURRENT).changes, [], 'no-op on the seed');
+  // In kg; a press the user already added isn't doubled; a removed row isn't brought back.
+  let kg = withProgramList({ ...preRowPress(), unit: 'kg' }, 'wed', 'gym', [{ id: 'landmine_press', name: 'Mine', sets: 2 }]);
+  kg = rowPressUpdate(kg).program;
+  assert.deepEqual(programList(kg, 'wed', 'gym'), [{ id: 'landmine_press', name: 'Mine', sets: 2 }]);
+  assert.equal(programList(kg, 'mon', 'gym')[1].increment, 2.5);
 });
