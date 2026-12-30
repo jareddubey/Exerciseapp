@@ -311,8 +311,16 @@ h3 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); text-transform: u
 
 /* ---------- weekly sets per muscle group ---------- */
 .volume .ex-head { align-items: baseline; }
-.vol-row { display: grid; grid-template-columns: minmax(84px, auto) 1fr auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 15px; }
-.vol-row:last-child { border-bottom: 0; }
+.vol-row { display: grid; grid-template-columns: 112px 1fr auto; align-items: center; gap: 10px; min-height: var(--tap); font-size: 15px; cursor: pointer; list-style: none; }
+.vol-row::-webkit-details-marker { display: none; }
+.vol-group { border-bottom: 1px solid var(--border); }
+.vol-group:last-child { border-bottom: 0; }
+.vol-label::before { content: '▸'; display: inline-block; width: 1.1em; }
+.vol-group[open] .vol-label::before { content: '▾'; }
+.vol-exercises { list-style: none; margin: 0; padding: 0 0 10px 1.1em; font-size: 14px; }
+.vol-exercises li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.vol-n { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vol-none { margin: 0; padding: 0 0 10px 1.1em; }
 .vol-label { color: var(--muted); }
 .vol-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .vol-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }

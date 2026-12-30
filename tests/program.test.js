@@ -310,7 +310,7 @@ test('carries/curls update: suitcase Wed, KB carry and curls Mon/Fri; keeps edit
   assert.equal(programList(r2.program, 'wed', 'home').at(-1).id, 'suitcase_carry');
   assert.equal(programList(r2.program, 'wed', 'home').at(-1).increment, 2.5, 'increment in kg');
   assert.ok(!programList(r2.program, 'mon', 'home').some((ex) => ex.id === 'suitcase_carry'));
-  const u = PROGRAM_UPDATES.at(-1);
+  const u = PROGRAM_UPDATES.find((x) => x.id === 'carries-curls-2026-12');
   assert.equal(u.apply, carriesCurlsUpdate);
   assert.notEqual(u.undo, false);
 });
