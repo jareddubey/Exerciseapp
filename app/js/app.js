@@ -11,7 +11,7 @@ import {
 import { buildExport, parseImport, planImport, programsEqual, mergeSavedPrograms, mergeDaily, toCSV } from './backup.js';
 import {
   planFor, flareState, prescribe, progressionHold, suggestFlare,
-  dateKey, weeklySets, musclesOf, muscleGroupLabels, MUSCLE_LABELS,
+  dateKey, weeklySets, tagsOf, withTags, countsToward, MUSCLE_LABELS,
 } from './plan.js';
 import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
@@ -593,7 +593,7 @@ function todayCard(now) {
 function weeklySetsCard(now, deload) {
   const loc = currentLocation();
   const lists = Object.fromEntries(LIFT_DAYS.map((d) => [d, sessionExercises(d, loc)]));
-  const { rows, untagged } = weeklySets({ lists, sessions: state.sessions, lookup: programDef, now, deload });
+  const { rows, rehab, untagged } = weeklySets({ lists, sessions: state.sessions, lookup: programDef, now, deload });
   const row = (r) => {
     const pct = r.planned ? Math.min(100, Math.round((100 * r.done) / r.planned)) : r.done ? 100 : 0;
     return h('details', { class: 'vol-group' },
@@ -602,26 +602,50 @@ function weeklySetsCard(now, deload) {
         h('span', { class: 'vol-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${pct}%` })),
         h('b', null, `${r.done}/${r.planned}`)),
       r.exercises.length
-        ? h('ul', { class: 'vol-exercises' }, r.exercises.map((x) => h('li', null, h('span', null, x.name), h('span', { class: 'vol-n' }, `${x.done}/${x.planned}`))))
+        ? h('ul', { class: 'vol-exercises' }, r.exercises.map((x) => h('li', null,
+          h('span', null, x.name, x.credit < 1 ? h('span', { class: 'muted' }, ' · helper ½') : null),
+          h('span', { class: 'vol-n' }, `${x.done}/${x.planned}`))))
         : h('p', { class: 'muted small vol-none' }, 'No exercises count toward this yet.'));
   };
   return h('section', { class: 'card volume', 'aria-label': 'Sets this week by muscle group' },
     h('div', { class: 'ex-head' }, h('h2', null, 'Sets this week'),
       h('span', { class: 'muted small' }, `done / planned · ${loc === 'home' ? 'Home' : 'Gym'}`)),
+    h('p', { class: 'muted small', style: 'margin:0' }, 'Main muscle: 1 per set. Helper: ½.'),
     h('div', null, rows.map(row)),
-    untagged.length ? h('p', { class: 'muted small', style: 'margin:8px 0 0' },
-      `Not counted (no muscle group): ${untagged.join(', ')}. Tick its muscles under Program → Edit.`) : null);
+    rehab.exercises.length ? h('div', { class: 'vol-rehab' }, row(rehab),
+      h('p', { class: 'muted small', style: 'margin:0' }, 'Cuff work, hangs and carries, in plain sets.')) : null,
+    untagged.length ? h('p', { class: 'muted small vol-untagged', style: 'margin:8px 0 0' },
+      `Not counted (no muscle group): ${untagged.join(', ')}. Choose its muscles under Program → Edit.`) : null);
 }
 
-/** Checkboxes for the muscles an exercise works (its `muscles` tags, used for weekly sets). */
-function musclePicker(selected = []) {
-  const boxes = Object.entries(MUSCLE_LABELS).map(([key, label]) =>
-    ({ key, label, box: h('input', { type: 'checkbox', checked: selected.includes(key) }) }));
+/** What an exercise's sets count toward: tap a muscle to go none → main → helper. */
+function musclePicker(tags) {
+  const states = ['none', 'main', 'helper'];
+  const chips = Object.entries(MUSCLE_LABELS).map(([key, label]) => {
+    const mark = h('span', { class: 'chip-mark' });
+    const chip = { key, state: 'none', el: null, show(state) {
+      chip.state = state;
+      chip.el.dataset.state = state;
+      mark.textContent = { none: '', main: '1', helper: '½' }[state];
+      chip.el.setAttribute('aria-label', `${label}: ${{ none: 'not counted', main: 'main muscle', helper: 'helper, half' }[state]}`);
+    } };
+    chip.el = h('button', { type: 'button', class: 'muscle-chip', onclick: () => chip.show(states[(states.indexOf(chip.state) + 1) % 3]) }, label, mark);
+    return chip;
+  });
+  const stability = h('input', { type: 'checkbox' });
+  const set = (t) => {
+    for (const c of chips) c.show(t.muscles.includes(c.key) ? 'main' : t.helpers.includes(c.key) ? 'helper' : 'none');
+    stability.checked = t.stability;
+  };
+  set(tags);
+  const inState = (state) => chips.filter((c) => c.state === state).map((c) => c.key);
   return {
-    el: h('fieldset', { class: 'muscles' }, h('legend', null, 'Muscles worked (counts toward weekly sets)'),
-      h('div', { class: 'muscle-grid' }, boxes.map((b) => h('label', { class: 'check' }, b.box, b.label)))),
-    value: () => boxes.filter((b) => b.box.checked).map((b) => b.key),
-    set: (list = []) => { for (const b of boxes) b.box.checked = list.includes(b.key); },
+    el: h('fieldset', { class: 'muscles' }, h('legend', null, 'Muscles worked'),
+      h('p', { class: 'muted small', style: 'margin:0 0 8px' }, 'Tap once for a main muscle (1 per set), twice for a helper (½), again to clear.'),
+      h('div', { class: 'muscle-grid' }, chips.map((c) => c.el)),
+      h('label', { class: 'check' }, stability, 'Hold, carry or rehab: list separately, don’t count toward muscles')),
+    value: () => ({ muscles: inState('main'), helpers: inState('helper'), stability: stability.checked }),
+    set,
   };
 }
 
@@ -903,10 +927,10 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
 // Definition for an exercise id: program first, else its most recent session snapshot.
 function exerciseDef(id) {
   const inProgram = programDef(id);
-  if (inProgram) return { ...inProgram, muscles: musclesOf(inProgram) };
+  if (inProgram) return withTags(inProgram);
   const snap = state.sessions.filter((s) => s.entries.some((e) => e.exerciseId === id))
     .sort((a, b) => b.startedAt - a.startedAt)[0]?.entries.find((e) => e.exerciseId === id);
-  return snap?.target ? { ...snap.target, muscles: musclesOf({ name: snap.name, ...snap.target }) } : { id, name: snap?.name || id, sets: 2, repMin: 10, repMax: 12, restSec: 60, increment: 5 };
+  return snap?.target ? withTags({ name: snap.name, ...snap.target }) : { id, name: snap?.name || id, sets: 2, repMin: 10, repMax: 12, restSec: 60, increment: 5 };
 }
 
 // How an exercise is loaded, as one choice in forms; stored as flags.
@@ -1043,7 +1067,7 @@ function exerciseChooser(session, base = {}) {
   const perSide = h('input', { type: 'checkbox' });
   const load = loadSelect(loadOf(base));
   const meas = measureControls('reps');
-  const muscles = musclePicker(base.muscles || []);
+  const muscles = musclePicker(tagsOf(base));
   const fields = h('div', { class: 'form' },
     h('label', null, 'Name', name),
     h('label', null, 'Load', load),
@@ -1064,12 +1088,12 @@ function exerciseChooser(session, base = {}) {
       id: makeExerciseId(nm, new Set([...cat.keys(), ...inSession])), name: nm, cue: '',
       sets: Math.max(1, Math.round(n(f.sets, 2))), restSec: Math.max(0, Math.round(n(f.restSec, 60))),
       repMin: Math.max(1, Math.round(n(f.repMin, 10))), repMax: Math.max(1, Math.round(n(f.repMax, 12))),
-      perSide: perSide.checked, ...loadFlags(load.value), muscles: muscles.value(),
+      perSide: perSide.checked, ...loadFlags(load.value),
     };
     setMeasure(ex, meas.select.value);
     ex.increment = noIncrement(ex) ? 0 : Math.max(0, n(f.increment, 5));
     if (ex.repMax < ex.repMin) [ex.repMin, ex.repMax] = [ex.repMax, ex.repMin];
-    return ex;
+    return withTags(ex, muscles.value());
   }
   return { pick, fields, build };
 }
@@ -1352,7 +1376,7 @@ function viewProgram(loc, day) {
       ex.cue ? h('p', { class: 'cue' }, ex.cue) : null,
       h('div', { class: 'meta muted' }, [formatTarget(ex), `${ex.restSec}s rest`, loadLabel(ex),
         ex.only ? `${variantName(ex.only)} only` : null, ex.fromWeek ? `from week ${ex.fromWeek}` : null].filter(Boolean).join(' · ')),
-      h('div', { class: 'meta prog-muscles' }, h('span', { class: 'muted' }, 'Counts toward: '), muscleGroupLabels(ex).join(', ') || 'no muscle group (tap Edit)'),
+      h('div', { class: 'meta prog-muscles' }, h('span', { class: 'muted' }, 'Counts toward: '), countsToward(ex).join(', ') || 'no muscle group (tap Edit)'),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', disabled: i === 0, 'aria-label': 'Move up', onclick: () => move(loc, day, i, -1) }, '↑'),
         h('button', { class: 'btn small', disabled: i === list.length - 1, 'aria-label': 'Move down', onclick: () => move(loc, day, i, 1) }, '↓'),
@@ -1454,7 +1478,7 @@ function exerciseForm(loc, day, index, mode) {
   f.perSide = h('input', { type: 'checkbox', checked: !!base.perSide });
   f.load = loadSelect(loadOf(base));
   const meas = measureControls(measureOf(base));
-  const muscles = musclePicker(musclesOf(base));
+  const muscles = musclePicker(tagsOf(base));
 
   // Reuse an existing exercise (shares its history), e.g. biceps curl on both days.
   let reuse = null;
@@ -1475,7 +1499,7 @@ function exerciseForm(loc, day, index, mode) {
         f.load.value = loadOf(ex);
         meas.select.value = measureOf(ex);
         meas.select.dispatchEvent(new Event('change'));
-        muscles.set(ex.muscles);
+        muscles.set(tagsOf(ex));
       });
     }
   }
@@ -1508,7 +1532,7 @@ function exerciseForm(loc, day, index, mode) {
       name: f.name.value.trim(), cue: f.cue.value.trim(),
       sets: Math.max(1, Math.round(n('sets', 1))), restSec: Math.max(0, Math.round(n('restSec', 60))),
       repMin: Math.max(1, Math.round(n('repMin', 1))), repMax: Math.max(1, Math.round(n('repMax', 1))),
-      perSide: f.perSide.checked, ...loadFlags(f.load.value), muscles: muscles.value(),
+      perSide: f.perSide.checked, ...loadFlags(f.load.value),
     };
     if (!fields.name) return alert('Name is required.');
     if (fields.repMax < fields.repMin) [fields.repMin, fields.repMax] = [fields.repMax, fields.repMin];
@@ -1528,7 +1552,7 @@ function exerciseForm(loc, day, index, mode) {
     // (muscles, shoulder, rir…) and slot fields; a swap keeps the slot's plan fields.
     const kept = mode === 'edit' ? { ...orig } : reuse?.value ? { ...exerciseDef(reuse.value) } : {};
     for (const k of ['group', 'measure', 'distUnit', 'bodyweight', 'band', 'perHand', 'notch', ...(mode === 'edit' ? [] : SLOT_KEYS)]) delete kept[k];
-    const ex = { ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields };
+    const ex = withTags({ ...kept, ...(mode === 'swap' ? planSlot(orig) : {}), id, ...fields }, muscles.value());
     const next = [...list];
     if (mode === 'add' && next.length >= MAX_EXERCISES) return toast(`${MAX_EXERCISES} exercises per workout.`);
     if (mode === 'add') next.push(ex);

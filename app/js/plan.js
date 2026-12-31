@@ -116,7 +116,7 @@ export const PLANS = { [PHASE1_ID]: PHASE1 };
 export const MUSCLE_LABELS = {
   quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', adductors: 'Adductors', calves: 'Calves',
   back: 'Back / lats', chest: 'Chest / pressing', triceps: 'Triceps', biceps: 'Biceps',
-  side_delt: 'Side delt', post_cuff: 'Posterior cuff', serratus: 'Serratus', core: 'Core',
+  front_delt: 'Front delt', side_delt: 'Side delt', rear_delt: 'Rear delt', post_cuff: 'Rotator cuff', serratus: 'Serratus', core: 'Core',
 };
 
 /** The plan a program follows, or null. */
@@ -289,106 +289,164 @@ export function volumePlanned(program, location, week) {
 // ---------- weekly sets per major muscle group (home screen) ----------
 
 /**
- * Major groups for the weekly set count: [key, label, the exercise `muscles`
- * tags that count toward it]. An exercise counts once per group, so a drill
- * tagged side delt + posterior cuff is one set of Shoulders. Minor groups show
- * only when the week has sets for them.
+ * Muscle groups for the weekly set count: [muscle tag, label]. A hard set counts
+ * 1 for each of an exercise's main muscles (`muscles`) and ½ for each helper
+ * (`helpers`). Rehab and stability work is tracked in its own list instead:
+ * exercises marked `stability` (hangs, carries) count toward no muscle, and the
+ * cuff and serratus have no muscle row. Minor groups show only when used.
  */
 export const MUSCLE_GROUPS = [
-  ['quads', 'Quads', ['quads']],
-  ['hamstrings', 'Hamstrings', ['hamstrings']],
-  ['glutes', 'Glutes', ['glutes']],
-  ['calves', 'Calves', ['calves']],
-  ['back', 'Back', ['back']],
-  ['chest', 'Chest', ['chest']],
-  ['shoulders', 'Shoulders', ['side_delt', 'post_cuff', 'serratus']],
-  ['biceps', 'Biceps', ['biceps']],
-  ['triceps', 'Triceps', ['triceps']],
-  ['core', 'Core', ['core']],
-  ['adductors', 'Adductors', ['adductors'], { minor: true }],
+  ['quads', 'Quads'],
+  ['hamstrings', 'Hamstrings'],
+  ['glutes', 'Glutes'],
+  ['calves', 'Calves'],
+  ['back', 'Back'],
+  ['chest', 'Chest'],
+  ['front_delt', 'Front delts'],
+  ['side_delt', 'Side delts'],
+  ['rear_delt', 'Rear delts'],
+  ['biceps', 'Biceps'],
+  ['triceps', 'Triceps'],
+  ['core', 'Core'],
+  ['adductors', 'Adductors', { minor: true }],
 ];
-// Muscles by exercise name, first match wins: for exercises stored without tags
-// (programs before Phase 1, and ones added by hand before the muscle checkboxes).
-const NAME_MUSCLES = [
+const REHAB_MUSCLES = ['post_cuff', 'serratus'];
+export const HELPER_CREDIT = 0.5;
+
+// Tags by exercise name, first match wins: [name, main, helpers, stability].
+// For exercises stored without helpers: every program before Jan 2027, and ones
+// added by hand before then.
+const NAME_TAGS = [
   [/stretch|mobility/, []],
   [/calf|calves/, ['calves']],
-  [/\ber\b|external rot|cuff|horizontal abduction|shoulder superset|reverse (pec|fly)|rear delt|pull.?apart|face pull|bottoms.?up/, ['post_cuff']],
+  [/\brow\b.*(\ber\b|external rot)/, ['post_cuff'], ['back', 'rear_delt']],
+  [/reverse (pec|fly)|rear delt|pull.?apart|face pull/, ['rear_delt'], ['post_cuff']],
+  [/bottoms.?up/, ['post_cuff'], [], true],
+  [/\ber\b|external rot|cuff|horizontal abduction|shoulder superset/, ['post_cuff']],
   [/copenhagen|adduct/, ['adductors']],
-  [/abduct|hip thrust|bridge/, ['glutes']],
+  [/abduct/, ['glutes']],
+  [/hip thrust|bridge/, ['glutes'], ['hamstrings']],
   [/split squat|lunge|step.?up/, ['quads', 'glutes']],
   [/rdl|deadlift|hinge|good ?morning/, ['hamstrings', 'glutes']],
   [/leg curl|hamstring/, ['hamstrings']],
-  [/squat|leg press|leg ext/, ['quads']],
+  [/leg ext/, ['quads']],
+  [/squat|leg press/, ['quads'], ['glutes']],
   [/wall slide|serratus/, ['serratus']],
+  [/front raise/, ['front_delt']],
   [/(lateral|side) raise|upright row/, ['side_delt']],
   [/push.?down|tri(cep)?s? ext|triceps|skull/, ['triceps']],
-  [/(shoulder|overhead|military) press/, ['side_delt', 'triceps']],
-  [/pallof|carry|dead.?bug|bird.?dog|plank|crunch|sit.?up|body saw|hollow|pilates|roll.?(back|up)|ab wheel/, ['core']],
-  [/push.?up/, ['chest']],
-  [/press\b/, ['chest', 'triceps']],
+  [/landmine.*press/, ['front_delt'], ['chest', 'triceps']],
+  [/(shoulder|overhead|military) press/, ['front_delt'], ['side_delt', 'triceps']],
+  [/carry/, ['core'], [], true],
+  [/dead.?hang/, ['back'], [], true],
+  [/pallof|dead.?bug|bird.?dog|plank|crunch|sit.?up|body saw|hollow|pilates|roll.?(back|up)|ab wheel/, ['core']],
+  [/push.?up|press\b/, ['chest'], ['triceps', 'front_delt']],
   [/fly|pec deck/, ['chest']],
-  [/\brows?\b|pull.?down|pull.?up|chin.?up|dead hang/, ['back']],
+  [/\brows?\b/, ['back'], ['biceps', 'rear_delt']],
+  [/pull.?down|pull.?up|chin.?up/, ['back'], ['biceps']],
   [/curl/, ['biceps']],
 ];
-/** An exercise's muscles: its own tags (an empty list is a choice), else by name. */
-export function musclesOf(ex) {
-  if (Array.isArray(ex?.muscles)) return ex.muscles;
-  const name = String(ex?.name || '').toLowerCase();
-  return [...(NAME_MUSCLES.find(([re]) => re.test(name))?.[1] || [])];
+function tagsByName(ex) {
+  // The id keeps the original name, for exercises that were renamed.
+  for (const text of [ex?.name, String(ex?.id || '').replaceAll('_', ' ')]) {
+    const hit = NAME_TAGS.find(([re]) => re.test(String(text || '').toLowerCase()));
+    if (hit) return { muscles: [...hit[1]], helpers: [...(hit[2] || [])], stability: !!hit[3] };
+  }
+  return { muscles: [], helpers: [], stability: false };
 }
 
-/** Labels of the weekly-set groups an exercise counts toward. */
-export const muscleGroupLabels = (ex) => {
-  const keys = groupsOf(musclesOf(ex));
-  return MUSCLE_GROUPS.filter(([k]) => keys.includes(k)).map(([, label]) => label);
-};
+/**
+ * What an exercise's sets count toward: { muscles, helpers, stability }.
+ * Its own tags win once it has `helpers`. Older exercises have only `muscles`
+ * (every tag at full credit): the usual tags are replaced by the ones for its
+ * name, a custom choice stays as the main muscles, and an empty list stays empty.
+ */
+export function tagsOf(ex) {
+  if (Array.isArray(ex?.helpers)) return { muscles: ex.muscles || [], helpers: ex.helpers, stability: !!ex.stability };
+  const byName = tagsByName(ex);
+  if (!Array.isArray(ex?.muscles)) return byName;
+  if (!ex.muscles.length) return { muscles: [], helpers: [], stability: false };
+  if (ex.muscles.every((m) => byName.muscles.includes(m) || byName.helpers.includes(m))) return byName;
+  return { muscles: ex.muscles, helpers: byName.helpers.filter((m) => !ex.muscles.includes(m)), stability: byName.stability };
+}
+/** The exercise with its tags written out. */
+export function withTags(ex, tags = tagsOf(ex)) {
+  const { stability, ...out } = { ...ex, muscles: [...tags.muscles], helpers: [...tags.helpers] };
+  return tags.stability ? { ...out, stability: true } : out;
+}
+/** Main muscles only. */
+export const musclesOf = (ex) => tagsOf(ex).muscles;
 
-const groupsOf = (muscles) => MUSCLE_GROUPS.filter(([, , tags]) => (muscles || []).some((m) => tags.includes(m))).map(([k]) => k);
+/** Sets credited per muscle group for one set, and whether it's rehab/stability work. */
+function creditOf(ex) {
+  const { muscles, helpers, stability } = tagsOf(ex);
+  const rehab = stability || muscles.some((m) => REHAB_MUSCLES.includes(m));
+  const credit = {};
+  if (!stability) {
+    for (const [k] of MUSCLE_GROUPS) {
+      if (muscles.includes(k)) credit[k] = 1;
+      else if (helpers.includes(k)) credit[k] = HELPER_CREDIT;
+    }
+  }
+  return { credit, rehab };
+}
+
+/** What an exercise counts toward, as labels: 'Back', 'Biceps ½', 'Rehab & stability'. */
+export function countsToward(ex) {
+  const { credit, rehab } = creditOf(ex);
+  const out = MUSCLE_GROUPS.filter(([k]) => credit[k]).sort((a, b) => credit[b[0]] - credit[a[0]])
+    .map(([k, label]) => (credit[k] < 1 ? `${label} ½` : label));
+  return rehab ? ['Rehab & stability', ...out] : out;
+}
 
 /**
- * This week's (Mon–Sun) working sets per major muscle group.
+ * This week's (Mon–Sun) sets per muscle group.
  * - planned: the program as it is now: `lists` maps each lifting day to the
  *   exercises a session of it gets (after the flare rules); a deload week
  *   counts one set less per exercise, as sessions do.
  * - done: performed sets in finished sessions started this week. An exercise's
- *   muscles come from `lookup(id)` (the current program, so retagging an
- *   exercise recounts its past sets) or else from what the session stored.
+ *   tags come from `lookup(id)` (the current program, so retagging an exercise
+ *   recounts its past sets) or else from what the session stored.
  * Exercises with no muscles are listed in `untagged` rather than dropped silently.
- * Returns { rows: [{ key, label, planned, done, exercises: [{ id, name, planned, done }] }],
- * untagged: [names], from, to }; `exercises` are the ones counted in that group.
+ * Returns { rows: [{ key, label, planned, done, exercises: [{ id, name, credit, planned, done }] }],
+ * rehab: the same shape in plain sets, untagged: [names], from, to }.
  */
 export function weeklySets({ lists, sessions = [], lookup = () => null, now = Date.now(), deload = false }) {
   const from = weekStart(now);
   const to = from + WEEK;
-  const planned = {};
-  const done = {};
   const untagged = new Set();
-  const counted = {}; // group -> Map(exercise id -> its share)
-  const add = (kind, muscles, n, id, name) => {
-    const out = kind === 'planned' ? planned : done;
-    const gs = groupsOf(muscles);
-    if (!gs.length) { if (n > 0) untagged.add(name); return; }
+  const groups = Object.fromEntries([...MUSCLE_GROUPS.map(([k]) => k), 'rehab'].map((k) => [k, { planned: 0, done: 0, exercises: new Map() }]));
+  const add = (kind, ex, n) => {
     if (!n) return;
-    for (const g of gs) {
-      out[g] = (out[g] || 0) + n;
-      const list = (counted[g] ||= new Map());
-      if (!list.has(id)) list.set(id, { id, name, planned: 0, done: 0 });
-      list.get(id)[kind] += n;
+    const { credit, rehab } = creditOf(ex);
+    const shares = [...Object.entries(credit), ...(rehab ? [['rehab', 1]] : [])];
+    if (!shares.length) untagged.add(ex.name);
+    for (const [k, share] of shares) {
+      const g = groups[k];
+      g[kind] += n * share;
+      if (!g.exercises.has(ex.id)) g.exercises.set(ex.id, { id: ex.id, name: ex.name, credit: share, planned: 0, done: 0 });
+      g.exercises.get(ex.id)[kind] += n * share;
     }
   };
   for (const day of LIFT_DAYS) {
-    for (const ex of lists[day] || []) add('planned', musclesOf(ex), targetSets(ex, deload), ex.id, ex.name);
+    for (const ex of lists[day] || []) add('planned', ex, targetSets(ex, deload));
   }
   for (const s of sessions) {
     if (!isFinished(s) || s.startedAt < from || s.startedAt >= to) continue;
     for (const e of s.entries) {
       const def = lookup(e.exerciseId);
-      const muscles = def?.muscles?.length ? def.muscles : musclesOf({ name: e.name, muscles: e.target?.muscles });
-      add('done', muscles, performedSets(e).length, e.exerciseId, def?.name || e.name || e.exerciseId);
+      let ex = def;
+      if (!def?.muscles?.length && !def?.helpers?.length) {
+        ex = { ...e.target };
+        // Blank tags stored before exercises had any aren't a choice: go by name.
+        if (!ex.muscles?.length && !ex.helpers) delete ex.muscles;
+      }
+      add('done', { ...ex, id: e.exerciseId, name: def?.name || e.name || e.exerciseId }, performedSets(e).length);
     }
   }
+  const out = (key, label) => ({ key, label, ...groups[key], exercises: [...groups[key].exercises.values()] });
   const rows = MUSCLE_GROUPS
-    .filter(([k, , , o]) => !o?.minor || planned[k] || done[k])
-    .map(([key, label]) => ({ key, label, planned: planned[key] || 0, done: done[key] || 0, exercises: [...(counted[key]?.values() || [])] }));
-  return { rows, untagged: [...untagged], from, to };
+    .filter(([k, , o]) => !o?.minor || groups[k].planned || groups[k].done)
+    .map(([key, label]) => out(key, label));
+  return { rows, rehab: out('rehab', 'Rehab & stability'), untagged: [...untagged], from, to };
 }
