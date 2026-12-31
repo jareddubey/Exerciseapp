@@ -72,6 +72,7 @@ function weekSection(plan, wk, { program, sessions, daily, units, location, now 
     '| Group | Done | Planned | Target |', '|---|---|---|---|');
   for (const [m, label] of Object.entries(MUSCLE_LABELS)) {
     const t = plan.volume[m];
+    if (!t && !done[m] && !planned[m]) continue;
     out.push(`| ${label} | ${done[m] || 0} | ${planned[m] || 0} | ${t ? `${t[0]}–${t[1]}` : ''} |`);
   }
   return out;
