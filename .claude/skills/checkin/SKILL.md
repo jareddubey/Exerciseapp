@@ -46,8 +46,8 @@ Copy) and stop. Otherwise read, in this order:
 - Lower-body and aerobic work keep progressing through shoulder trouble.
 - Left low back complaints on the kickstand RDL → cable pull-through 3 × 12.
   Back morning score up after the ruck → hold the pack weight.
-- Bodyweight/band/notch exercises at the top for 2 weeks → harder variation
-  or the next notch (the app shows a badge; check it was taken).
+- Bodyweight/band/bar-height exercises at the top for 2 weeks → harder variation
+  or a lower bar (the app shows a badge; check it was taken).
 - Week 6 (or later): read the tests. All passed → design Phase 2 from the
   plan doc (step 3). Not all → name the missing ones, repeat weeks 4–5, and
   check again.

@@ -82,9 +82,31 @@ export function updateEverywhere(program, id, ex, slot = null) {
 }
 
 /** Bodyweight and band exercises log reps only. */
-export const repsOnly = (ex) => !!(ex && (ex.bodyweight || ex.band));
-/** Loads with no weight increment: reps-only, or a bar height (notch). */
-export const noIncrement = (ex) => repsOnly(ex) || !!ex?.notch;
+export const repsOnly = (ex) => !!(ex && (ex.bodyweight || ex.band || ex.notch));
+
+/**
+ * Bar height of an entry (`notch` load): the free text in `entry.height`.
+ * Workouts logged before that kept a notch number in the weight column.
+ */
+export function barHeight(entry) {
+  if (entry?.height != null) return entry.height;
+  if (!entry?.target?.notch) return '';
+  const notches = [...new Set((entry.sets || []).map((s) => s.weight).filter((w) => w != null && w !== ''))];
+  return notches.length ? `Notch ${notches.map(Number).map(fmtNum).join(', ')}` : '';
+}
+
+/** "Incline push-up plus" became "Incline push-up" (Jan 2027), with a free-text bar height. */
+export function renamePushUp(ex) {
+  if (!ex) return ex;
+  const out = { ...ex };
+  if (/^incline push-?up plus$/i.test(ex.name || '')) out.name = 'Incline push-up';
+  if (ex.notch && ex.cue) out.cue = ex.cue.replace('drop the bar a notch', 'lower the bar');
+  return out.name === ex.name && out.cue === ex.cue ? ex : out;
+}
+/** The same rename for logged workouts, so History and the exercise list match. */
+export const renameInSession = (s) => ({
+  ...s, entries: s.entries.map((e) => ({ ...e, name: renamePushUp({ name: e.name }).name, ...(e.target ? { target: renamePushUp(e.target) } : {}) })),
+});
 
 /** Pair labels for a list of exercises: 'A1', 'A2' in a pair, 'C' alone in its group, null without one. */
 export function pairLabels(list) {
@@ -209,6 +231,7 @@ export function lastPerformance(exerciseId, sessions, opts = {}) {
       unit: units || s.unit,
       note: entry.note || '',
       target: entry.target,
+      height: barHeight(entry),
       sets: sets.map((x) => ({
         weight: x.weight == null || x.weight === '' ? null : clean(convertWeight(Number(x.weight), s.unit, units || s.unit)),
         reps: Number(x.reps),
@@ -261,7 +284,7 @@ export function topWeight(sets) {
  * Returns { weight, increase, hitTop, lastWeight, last } — weight is null if
  * there is no history or the exercise is reps-only (bodyweight/band). For a
  * band exercise, `increase` means "move to a stronger band". `hitTop` is the
- * rule alone, for loads without an increment (notch, bodyweight).
+ * rule alone, for loads without an increment (bar height, bodyweight).
  * opts.day prefers history from that day (see lastFor). opts.hold(exercise)
  * may return a reason to keep the weight (the plan's shoulder rule); then
  * `increase` is false and `held` carries the reason.
@@ -319,6 +342,8 @@ export function makeEntry(ex, sessions, opts = {}) {
     name: ex.name,
     target: { ...ex },
     sets: weights.map((w) => ({ weight: repsOnly(ex) ? null : w, reps: null, done: false })),
+    // Bar height: the same as last time until it's changed.
+    ...(ex.notch ? { height: suggestWeight(ex, sessions, { units, day: opts.day }).last?.height || '' } : {}),
     note: '',
   };
 }
@@ -395,7 +420,7 @@ export function removeEntry(session, index) {
  * `ex` becomes the entry's target; `setCount` is how many sets this workout has.
  * New sets copy the last set's weight. Only empty sets are removed, from the
  * end; sets with reps or a tick are never dropped. Switching to a reps-only
- * load clears weights. Returns { entry, kept } where kept counts sets that
+ * load clears weights; an old notch number moves to the bar-height text. Returns { entry, kept } where kept counts sets that
  * stayed because they have data.
  */
 export function editEntry(entry, ex, setCount) {
@@ -410,7 +435,10 @@ export function editEntry(entry, ex, setCount) {
     if (Number(s.reps) > 0 || s.done) kept++;
     else sets.splice(i, 1);
   }
-  return { entry: { ...entry, name: ex.name, target: { ...ex }, sets }, kept: Math.min(kept, sets.length - setCount) };
+  const { height, ...rest } = entry;
+  const out = { ...rest, name: ex.name, target: { ...ex }, sets };
+  if (ex.notch) out.height = barHeight(entry);
+  return { entry: out, kept: Math.min(kept, sets.length - setCount) };
 }
 
 /**
@@ -489,7 +517,7 @@ export function exerciseHistory(exerciseId, sessions, units = 'lb') {
         reps: Number(x.reps),
       }));
       if (!sets.length && !e.note) return [];
-      return [{ sessionId: s.id, date: s.startedAt, day: s.day, location: locationOf(s), deload: !!s.deload, sets, note: e.note || '', top: topWeight(sets) }];
+      return [{ sessionId: s.id, date: s.startedAt, day: s.day, location: locationOf(s), deload: !!s.deload, sets, height: barHeight(e), note: e.note || '', top: e.target?.notch ? null : topWeight(sets) }];
     });
 }
 
@@ -525,6 +553,10 @@ export function makeExerciseId(name, taken) {
 
 // ---------- editing ----------
 
+/** Visible characters: an emoji can be several code units. */
+const chars = (text) => (typeof Intl !== 'undefined' && Intl.Segmenter
+  ? [...new Intl.Segmenter().segment(text)].map((x) => x.segment) : [...text]);
+
 /**
  * Delete from a text box's value the way the Delete key would: the selection
  * if there is one, else one character before the caret (or after it, when
@@ -535,8 +567,9 @@ export function deleteText(value, start, end, back = true) {
   let a = Math.max(0, Math.min(start ?? v.length, v.length));
   let b = Math.max(a, Math.min(end ?? a, v.length));
   if (a === b) {
-    if (back) a = Math.max(0, a - 1);
-    else b = Math.min(v.length, b + 1);
+    // One visible character: an emoji is several code units long.
+    if (back) a -= chars(v.slice(0, a)).at(-1)?.length ?? 0;
+    else b += chars(v.slice(b))[0]?.length ?? 0;
   }
   return { value: v.slice(0, a) + v.slice(b), caret: a };
 }
@@ -553,14 +586,17 @@ export const measureUnit = (ex) => (ex?.measure === 'time' ? ' s' : ex?.measure 
 /** A distance exercise's unit: meters unless the exercise says yards (`distUnit: 'yd'`). */
 export const distUnit = (ex) => (ex?.distUnit === 'yd' ? 'yd' : 'm');
 
-/** "90 lb — 12, 11, 10", "90 lb × 12, 11 · 85 lb × 10", "30, 30 s/side", "notch 14 — 15, 15" */
-export function formatSets(sets, unit, ex = {}) {
+/** "90 lb — 12, 11, 10", "90 lb × 12, 11 · 85 lb × 10", "30, 30 s/side", "hip height — 15, 15" (`height`: barHeight) */
+export function formatSets(sets, unit, ex = {}, height = '') {
   if (!sets?.length) return '';
   const side = ex.perSide ? '/side' : '';
   const mu = measureUnit(ex);
   if (ex.perHand) unit = `${unit} ea`;
-  if (repsOnly(ex) || sets.every((s) => s.weight == null)) {
-    return sets.map((s) => s.reps).join(', ') + (mu ? mu + side : side ? ' /side' : ' reps');
+  // Bar height; older workouts have a notch number per set instead.
+  const notches = ex.notch && sets.some((s) => s.weight != null);
+  if (!notches && (repsOnly(ex) || sets.every((s) => s.weight == null))) {
+    const at = ex.notch && String(height || '').trim();
+    return (at ? `${at} — ` : '') + sets.map((s) => s.reps).join(', ') + (mu ? mu + side : side ? ' /side' : ' reps');
   }
   const load = (w) => (w == null ? 'BW' : ex.notch ? `notch ${fmtNum(w)}` : `${fmtNum(w)} ${unit}`);
   const groups = [];
