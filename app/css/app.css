@@ -179,6 +179,9 @@ h3 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); text-transform: u
 .wstep { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .wstep span { flex: 1; }
 
+.bar-height { display: block; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.bar-height .field { margin-top: 4px; }
+
 .sets { margin-top: 8px; }
 .set-head, .set {
   display: grid; align-items: center; gap: 6px;

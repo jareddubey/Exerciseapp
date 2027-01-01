@@ -11,7 +11,7 @@
 // (programs/straight-sets-2026-11.js); Phase 1 replaces that with the current
 // seed. An update with `archive` saves the program it replaces under Saved
 // programs, with those day notes, so it can be restored.
-import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercises, updateEverywhere, programList, withProgramList, SLOT_KEYS, SLOTS, dayLabel } from './logic.js';
+import { convertProgramUnits, convertIncrement, isDayProgram, allProgramExercises, updateEverywhere, programList, withProgramList, SLOT_KEYS, SLOTS, dayLabel, renamePushUp } from './logic.js';
 import { musclesOf } from './plan.js';
 import { PAIRED_PROGRAM as PAIRED, PAIRED_NOTES } from './programs/paired-2026-10.js';
 import { STRAIGHT_PROGRAM, STRAIGHT_NOTES } from './programs/straight-sets-2026-11.js';
@@ -649,6 +649,18 @@ export function rowPressUpdate(program) {
     : { program: p, changes: ['Single-arm bent-over row replaces the chest-supported row, and a landmine press joins Mon / Wed / Fri (DB floor press at home)'] };
 }
 
+/** Incline push-up (Jan 2027): drops "plus" from the name; the bar height is now free text. */
+export function pushUpUpdate(program) {
+  let p = program;
+  for (const [loc, day] of SLOTS) {
+    if (loc === 'home' && !p.home) continue;
+    const list = programList(p, day, loc);
+    const next = list.map(renamePushUp);
+    if (next.some((ex, i) => ex !== list[i])) p = withProgramList(p, day, loc, next);
+  }
+  return { program: p, changes: p === program ? [] : ['Incline push-up plus is now Incline push-up, with a text box for the bar height instead of a notch number'] };
+}
+
 export const PROGRAM_UPDATES = [
   { id: 'full-body-3day-2026-10', title: '3-day full body + Armor', apply: fullBodyUpdate, undo: false },
   { id: 'cuff-straight-arm-2026-10', title: 'Shoulder superset cue', apply: cuffCueUpdate },
@@ -674,4 +686,5 @@ export const PROGRAM_UPDATES = [
   { id: 'carries-curls-2026-12', title: 'One carry a session, curls Mon/Fri', apply: carriesCurlsUpdate },
   { id: 'muscle-tags-2026-12', title: 'Weekly set counts', apply: muscleTagsUpdate },
   { id: 'row-press-2026-12', title: 'Single-arm row and landmine press', apply: rowPressUpdate },
+  { id: 'push-up-height-2027-01', title: 'Incline push-up', apply: pushUpUpdate },
 ];

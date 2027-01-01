@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, newSession, notesFor,
+  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, repsOnly, isDayProgram, newSession, notesFor,
   updateEverywhere, formatTarget, withProgramList,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
@@ -32,7 +32,7 @@ test('seed: Phase 1, every day well formed, straight sets, tagged for the plan',
       assert.ok(Array.isArray(ex.muscles), `${ex.id}: muscles`);
       for (const m of ex.muscles) assert.ok(m in MUSCLE_LABELS, `${ex.id}: ${m}`);
       assert.ok(ex.shoulder == null || ['rehab', 'load'].includes(ex.shoulder), ex.id);
-      if (noIncrement(ex)) assert.equal(ex.increment, 0, ex.id);
+      if (repsOnly(ex)) assert.equal(ex.increment, 0, ex.id);
       if (day !== 'armor') assert.equal(ex.only, undefined, `${loc} ${day} ${ex.id}: variants are for Armor`);
     }
   }

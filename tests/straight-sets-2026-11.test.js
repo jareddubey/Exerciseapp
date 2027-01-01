@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, noIncrement, isDayProgram, nextUp, newSession,
+  programList, allProgramExercises, SLOTS, SLOT_KEYS, DAYS, LIFT_DAYS, repsOnly, isDayProgram, nextUp, newSession,
   addSavedProgram, programFromSaved, notesFor,
 } from '../app/js/logic.js';
 import { programsEqual } from '../app/js/backup.js';
@@ -24,7 +24,7 @@ test('seed: every day is well formed, in straight sets', () => {
     for (const ex of list) {
       assert.ok(ex.id && ex.name && ex.sets >= 1 && ex.repMin <= ex.repMax && ex.restSec > 0, ex.id);
       assert.equal('group' in ex, false, `${loc} ${day} ${ex.id}: no pairs`);
-      if (noIncrement(ex)) assert.equal(ex.increment, 0, ex.id);
+      if (repsOnly(ex)) assert.equal(ex.increment, 0, ex.id);
     }
   }
 });

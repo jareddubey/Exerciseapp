@@ -123,18 +123,18 @@ function isoDate(ms) {
 
 /** One row per performed set of each finished session, oldest first. */
 export function toCSV(sessions) {
-  const rows = [['date', 'session', 'exercise', 'set', 'weight', 'reps', 'note', 'unit', 'deload', 'location']];
+  const rows = [['date', 'session', 'exercise', 'set', 'weight', 'reps', 'note', 'unit', 'deload', 'location', 'bar height']];
   const list = sessions.filter(isFinished).sort((a, b) => a.startedAt - b.startedAt);
   for (const s of list) {
     for (const e of s.entries) {
       const sets = performedSets(e);
       if (!sets.length && e.note) {
-        rows.push([isoDate(s.startedAt), s.day, e.name, '', '', '', e.note, s.unit, s.deload ? 1 : 0, locationOf(s)]);
+        rows.push([isoDate(s.startedAt), s.day, e.name, '', '', '', e.note, s.unit, s.deload ? 1 : 0, locationOf(s), e.height || '']);
       }
       sets.forEach((set, i) => {
         rows.push([
           isoDate(s.startedAt), s.day, e.name, i + 1,
-          set.weight ?? '', set.reps, e.note || '', s.unit, s.deload ? 1 : 0, locationOf(s),
+          set.weight ?? '', set.reps, e.note || '', s.unit, s.deload ? 1 : 0, locationOf(s), e.height || '',
         ]);
       });
     }

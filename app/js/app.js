@@ -4,7 +4,7 @@ import {
   nextDay, suggestWeight, lastFor, lastNote, deloadStatus, sessionsThisWeek,
   lastWorkout, backupStatus, newSession, formatSets, formatTarget, fmtNum, isFinished,
   performedSets, exerciseCatalog, exerciseHistory, convertProgramUnits, makeExerciseId, clean, DAY,
-  swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, noIncrement, locationOf,
+  swapEntry, addEntry, removeEntry, editEntry, programList, withProgramList, allProgramExercises, updateEverywhere, repsOnly, barHeight, renameInSession, locationOf,
   slotName, SLOTS, LIFT_DAYS, dayLabel, dayTitle, pairLabels, nextUp, isDayProgram,
   uid, distUnit, deleteText, addSavedProgram, programFromSaved, notesFor, weekStart, SLOT_KEYS,
 } from './logic.js';
@@ -15,7 +15,7 @@ import {
 } from './plan.js';
 import { buildCheckin } from './report.js';
 import { lineChart } from './chart.js';
-import { PROGRAM_UPDATES } from './updates.js';
+import { PROGRAM_UPDATES, pushUpUpdate } from './updates.js';
 
 const state = { program: null, settings: null, sessions: [], daily: {} };
 const app = document.getElementById('app');
@@ -741,13 +741,13 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
   const ex = e.target || programDef(e.exerciseId) ||
     { id: e.exerciseId, name: e.name, sets: e.sets.length, repMin: 0, repMax: 0, increment: 5, restSec: 90 };
   const bw = repsOnly(ex);
-  const wUnit = ex.notch ? 'notch' : ex.perHand ? `${unit} ea` : unit;
+  const wUnit = ex.perHand ? `${unit} ea` : unit;
   const opts = { units: unit, before: session.startedAt, excludeId: session.id, day: session.day };
   const last = lastFor(e.exerciseId, state.sessions, { ...opts, target: ex });
   const sug = live ? suggestWeight(ex, state.sessions, { ...opts, hold: holdFn({ before: session.startedAt, excludeId: session.id }) }) : null;
   const rir = ex.rir;
   const prevNote = lastNote(e.exerciseId, state.sessions, opts);
-  const inc = ex.notch ? 1 : ex.increment || (unit === 'kg' ? 1.25 : 2.5);
+  const inc = ex.increment || (unit === 'kg' ? 1.25 : 2.5);
   const repBase = (si) => last?.sets[si]?.reps ?? last?.sets[last.sets.length - 1]?.reps ?? ex.repMax;
   // Reps, seconds (holds) or meters (carries); the stepper moves seconds and meters by 5.
   const measure = ex.measure === 'time' ? 'Sec' : ex.measure === 'distance' ? (distUnit(ex) === 'yd' ? 'Yards' : 'Meters') : 'Reps';
@@ -755,7 +755,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
   const badge = sug?.increase && !ex.band ? `↑ Add ${fmtNum(ex.increment)} ${wUnit}`
     : !sug?.hitTop || sug.held ? null
       : ex.band ? '↑ Stronger band'
-        : ex.notch ? '↓ Lower the bar a notch'
+        : ex.notch ? '↓ Lower the bar'
           : ex.bodyweight && ex.repMin < ex.repMax ? '↑ Harder variation' : null;
 
   const count = h('span', { class: 'ex-count' });
@@ -773,7 +773,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
     h('div', { class: 'last' },
       last
         ? [`Last${last.deload ? ' (deload)' : ''}${last.day !== session.day ? ` (${dayLabel(last.day)})` : ''} ${fmtDate(last.date, { weekday: undefined })}: `,
-           h('b', null, formatSets(last.sets, unit, ex))]
+           h('b', null, formatSets(last.sets, unit, ex, last.height))]
         : 'Last: first time'),
     prevNote ? h('div', { class: 'prev-note' }, `Note ${fmtDate(prevNote.date, { weekday: undefined })}: ${prevNote.note}`) : null,
     sug?.held ? h('div', { class: 'last' }, `Same weight: ${sug.held}`) : null);
@@ -790,9 +790,23 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
       save();
     };
     card.append(h('div', { class: 'wstep' },
-      h('span', null, `${ex.notch ? 'Notch' : 'Weight'}, unticked sets (±${fmtNum(inc)})`),
-      h('button', { class: 'step', onclick: () => bump(-inc), 'aria-label': `Decrease ${ex.notch ? 'notch' : 'weight'} by ${fmtNum(inc)} ${ex.notch ? '' : unit}` }, '−'),
-      h('button', { class: 'step', onclick: () => bump(inc), 'aria-label': `Increase ${ex.notch ? 'notch' : 'weight'} by ${fmtNum(inc)} ${ex.notch ? '' : unit}` }, '+')));
+      h('span', null, `Weight, unticked sets (±${fmtNum(inc)})`),
+      h('button', { class: 'step', onclick: () => bump(-inc), 'aria-label': `Decrease weight by ${fmtNum(inc)} ${unit}` }, '−'),
+      h('button', { class: 'step', onclick: () => bump(inc), 'aria-label': `Increase weight by ${fmtNum(inc)} ${unit}` }, '+')));
+  }
+
+  // Bar height (e.g. incline push-ups): free text for the whole exercise.
+  if (ex.notch) {
+    const height = h('input', {
+      class: 'field', type: 'text', autocomplete: 'off', value: barHeight({ ...e, target: ex }), placeholder: 'e.g. hip height, 4th hole up',
+      oninput: () => {
+        e.height = height.value;
+        for (const s of e.sets) s.weight = null; // an old notch number; the text has it now
+        save();
+      },
+    });
+    holdPlace(height);
+    card.append(h('label', { class: 'bar-height' }, 'Bar height', height));
   }
 
   const setsEl = h('div', { class: 'sets' });
@@ -826,7 +840,7 @@ function exerciseCard(session, ei, live, save, pairLabel, expanded) {
     if (!bw) {
       const w = h('input', {
         class: 'num', type: 'text', inputmode: 'decimal', autocomplete: 'off',
-        'aria-label': ex.notch ? `Set ${si + 1} notch` : `Set ${si + 1} weight (${wUnit})`, placeholder: '—', value: fmtNum(s.weight),
+        'aria-label': `Set ${si + 1} weight (${wUnit})`, placeholder: '—', value: fmtNum(s.weight),
         oninput: () => {
           const old = s.weight;
           s.weight = parseNum(w.value);
@@ -939,7 +953,7 @@ const LOAD_TYPES = [
   ['dumbbell', 'Dumbbells (weight per hand)'],
   ['bodyweight', 'Bodyweight (no weight)'],
   ['band', 'Band (no weight)'],
-  ['notch', 'Bar height (log the notch)'],
+  ['notch', 'Bar height (type it in)'],
 ];
 const loadOf = (ex) => (ex?.notch ? 'notch' : ex?.band ? 'band' : ex?.bodyweight ? 'bodyweight' : ex?.perHand ? 'dumbbell' : 'weight');
 const loadFlags = (load) => ({ bodyweight: load === 'bodyweight', band: load === 'band', perHand: load === 'dumbbell', notch: load === 'notch' });
@@ -1003,7 +1017,7 @@ function editPanel(session, ei) {
       perSide: perSide.checked, ...loadFlags(load.value),
     };
     setMeasure(ex, meas.select.value);
-    ex.increment = noIncrement(ex) ? 0 : Math.max(0, n(f.increment, 5));
+    ex.increment = repsOnly(ex) ? 0 : Math.max(0, n(f.increment, 5));
     if (ex.repMax < ex.repMin) [ex.repMin, ex.repMax] = [ex.repMax, ex.repMin];
     if (repsOnly(ex) && !repsOnly(base) && e.sets.some((s) => s.weight != null)
       && !confirm('Reps-only load clears the weights logged for this exercise today. Continue?')) return;
@@ -1091,7 +1105,7 @@ function exerciseChooser(session, base = {}) {
       perSide: perSide.checked, ...loadFlags(load.value),
     };
     setMeasure(ex, meas.select.value);
-    ex.increment = noIncrement(ex) ? 0 : Math.max(0, n(f.increment, 5));
+    ex.increment = repsOnly(ex) ? 0 : Math.max(0, n(f.increment, 5));
     if (ex.repMax < ex.repMin) [ex.repMin, ex.repMax] = [ex.repMax, ex.repMin];
     return withTags(ex, muscles.value());
   }
@@ -1319,7 +1333,7 @@ function viewExercise(id) {
     root.append(h('p', { class: 'empty' }, 'No history yet.'));
     return root;
   }
-  // A notch number isn't a load to chart; holds and carries total seconds or meters.
+  // A bar height isn't a load to chart; holds and carries total seconds or meters.
   const weighted = !ex.notch && hist.some((x) => x.top != null);
   const points = hist.map((x) => ({ x: x.date, y: weighted ? x.top : x.sets.reduce((n, s) => n + s.reps, 0) }))
     .filter((p) => p.y != null);
@@ -1331,7 +1345,7 @@ function viewExercise(id) {
     h('a', { href: `#/session/${x.sessionId}` },
       h('div', null,
         h('div', { class: 'l1' }, `${fmtDate(x.date, { year: 'numeric' })} · ${dayLabel(x.day)}${x.location === 'home' ? ' · Home' : ''}`, x.deload ? ' · deload' : ''),
-        h('div', { class: 'l2' }, formatSets(x.sets, units(), ex) || '—'),
+        h('div', { class: 'l2' }, formatSets(x.sets, units(), ex, x.height) || '—'),
         x.note ? h('div', { class: 'l2' }, `“${x.note}”`) : null)))));
   return root;
 }
@@ -1342,7 +1356,7 @@ let editing = null; // { loc, day, index, mode: 'edit'|'add'|'swap' }
 
 const progHash = (loc, day) => (loc === 'home' ? `#/program/home/${day}` : `#/program/${day}`);
 const isEditing = (loc, day) => editing && editing.loc === loc && editing.day === day;
-const loadLabel = (ex) => (ex.band ? 'band' : ex.bodyweight ? 'bodyweight' : ex.notch ? 'bar notch'
+const loadLabel = (ex) => (ex.band ? 'band' : ex.bodyweight ? 'bodyweight' : ex.notch ? 'bar height'
   : `+${fmtNum(ex.increment)} ${units()}${ex.perHand ? ' ea' : ''}`);
 // Other program days that also contain this exercise id (shared history).
 const otherSlotsWith = (id, loc, day) => SLOTS
@@ -1435,7 +1449,7 @@ async function restoreSaved(entry) {
   if (!saved.some((x) => programsEqual(x.program, state.program))) {
     saved = addSavedProgram(saved, savedEntry(state.program.name || `My program, ${fmtDate(Date.now(), { year: 'numeric' })}`));
   }
-  await saveProgram(programFromSaved(entry, units()));
+  await saveProgram(pushUpUpdate(programFromSaved(entry, units())).program);
   await saveSettings({ savedPrograms: saved });
   editing = null;
   toast(`Switched to ${entry.name}`);
@@ -1537,7 +1551,7 @@ function exerciseForm(loc, day, index, mode) {
     if (!fields.name) return alert('Name is required.');
     if (fields.repMax < fields.repMin) [fields.repMin, fields.repMax] = [fields.repMax, fields.repMin];
     setMeasure(fields, meas.select.value);
-    fields.increment = noIncrement(fields) ? 0 : Math.max(0, n('increment', 0));
+    fields.increment = repsOnly(fields) ? 0 : Math.max(0, n('increment', 0));
     const group = f.group.value.trim().toUpperCase();
     if (group) fields.group = group;
 
@@ -1710,6 +1724,7 @@ async function importJSON(input) {
     alert(`Import failed: ${err.message}`);
     return;
   }
+  data.sessions = data.sessions.map(renameInSession); // as the sessions here are, so they still match
   const plan = planImport(state.sessions, data.sessions);
   // Backups from before the 3-day program hold an A/B program; it isn't applied.
   const oldProgram = data.program && !fitsSchedule(data.program);
@@ -1738,7 +1753,7 @@ async function importJSON(input) {
   if (dailyIn.added) { state.daily = dailyIn.daily; await db.setKV('daily', state.daily); }
   if (progDiff && confirm('Replace your current program with the one from the backup?\n\nCancel keeps your current program.')) {
     const incomingUnit = data.program.unit || data.settings?.units || 'lb';
-    await saveProgram({ ...data.program, unit: incomingUnit });
+    await saveProgram({ ...pushUpUpdate(data.program).program, unit: incomingUnit });
     await saveSettings({ units: incomingUnit });
   }
   const inc = data.settings || {};
@@ -1750,7 +1765,7 @@ async function importJSON(input) {
     planTests: { ...(inc.planTests || {}), ...(state.settings.planTests || {}) },
     flare: state.settings.flare ?? inc.flare ?? null,
   });
-  state.sessions = await db.getAllSessions();
+  state.sessions = (await db.getAllSessions()).map(renameInSession);
   toast(`Imported ${toWrite.length} session(s)`);
   route();
 }
@@ -1773,7 +1788,7 @@ async function load() {
   state.settings = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   state.daily = daily || {};
   state.program = program || { ...structuredClone(SEED_PROGRAM), unit: 'lb', updatedAt: Date.now() };
-  state.sessions = sessions || [];
+  state.sessions = (sessions || []).map(renameInSession);
   if (!program) {
     // A fresh program already includes every update.
     state.settings.appliedUpdates = PROGRAM_UPDATES.map((u) => u.id);

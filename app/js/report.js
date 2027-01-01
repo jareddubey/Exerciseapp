@@ -4,7 +4,7 @@
 // daily log, every session set by set, weekly sets per muscle group, flare
 // state and the phase tests.
 
-import { isFinished, performedSets, formatSets, formatTarget, dayTitle, locationOf, clean, convertWeight } from './logic.js';
+import { barHeight, isFinished, performedSets, formatSets, formatTarget, dayTitle, locationOf, clean, convertWeight } from './logic.js';
 import {
   planFor, planWeek, weekProgress, volumeDone, volumePlanned, flareState, weekDates, dateKey, addDays, MUSCLE_LABELS,
 } from './plan.js';
@@ -29,7 +29,7 @@ function sessionLines(s, units, dayNames = {}) {
       reps: Number(x.reps),
     }));
     const target = ex.sets ? `[${formatTarget({ ...ex, sets: e.sets.length }, false)}]` : '';
-    const done = sets.length ? formatSets(sets, units, ex) : 'skipped';
+    const done = sets.length ? formatSets(sets, units, ex, cell(barHeight(e))) : 'skipped';
     const top = sets.length && ex.repMax && sets.length >= e.sets.length && sets.every((x) => x.reps >= ex.repMax) ? ' · top of range' : '';
     out.push(`- ${e.name} ${target}: ${done}${top}${e.note?.trim() ? ` · “${cell(e.note.trim())}”` : ''}`);
   }

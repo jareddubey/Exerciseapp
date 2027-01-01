@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newSession, programList, withProgramList, updateEverywhere, allProgramExercises, SLOTS, SLOT_KEYS, DAYS,
-  suggestWeight, prefillWeights, lastFor, formatSets, formatTarget, convertProgramUnits, noIncrement, pairLabels, nextUp,
+  suggestWeight, prefillWeights, lastFor, formatSets, formatTarget, convertProgramUnits, repsOnly, pairLabels, nextUp,
   isDayProgram, slotName, dayLabel, dayTitle, DAY,
 } from '../app/js/logic.js';
 import { fullBodyUpdate, cuffCueUpdate, controlWorkUpdate, pairingUpdate, supportedDeadBugUpdate, cuffDoseUpdate, capsuleStretchUpdate, recoveryArmorUpdate, copenhagenCarryUpdate, pairOrderUpdate, calvesUpdate, PROGRAM_UPDATES } from '../app/js/updates.js';
@@ -35,7 +35,7 @@ test('paired program: every day is well formed, in pairs (a lone finisher at mos
     assert.equal(new Set(list.map((x) => x.id)).size, list.length, `${loc} ${day} ids unique`);
     for (const ex of list) {
       assert.ok(ex.id && ex.name && ex.sets >= 1 && ex.repMin <= ex.repMax && ex.restSec > 0, ex.id);
-      if (noIncrement(ex)) assert.equal(ex.increment, 0, ex.id);
+      if (repsOnly(ex)) assert.equal(ex.increment, 0, ex.id);
     }
     // Wednesday opens with the unpaired shoulder primer; everything else is grouped,
     // in pairs except a lone curl at the end.
@@ -172,8 +172,8 @@ test('timed holds, carries and notch format and progress', () => {
   const carried = [sess('armor', T0, { suitcase_carry: [[25, 40], [25, 40], [25, 40]] })];
   assert.equal(suggestWeight(carry, carried).weight, 30);
   const pushed = [sess('wed', T0, { push_up: [[14, 15], [14, 15], [14, 15]] })];
-  assert.deepEqual(pick(suggestWeight(pushUp, pushed)), { weight: 14, increase: false, hitTop: true }, 'notch: flag, never auto-change');
-  assert.deepEqual(prefillWeights(pushUp, pushed, 3), [14, 14, 14]);
+  assert.deepEqual(pick(suggestWeight(pushUp, pushed)), { weight: null, increase: false, hitTop: true }, 'bar height: flag only');
+  assert.deepEqual(prefillWeights(pushUp, pushed, 3), [null, null, null]);
 });
 const pick = (r) => ({ weight: r.weight, increase: r.increase, hitTop: r.hitTop });
 
